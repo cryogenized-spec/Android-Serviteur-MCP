@@ -167,3 +167,14 @@ test("locally enabled screen-control arguments are confined to inspected element
   assert.equal(validateArgs("screen_control_scroll",{generation,elementId:"3",direction:"top"}),false);
   assert.equal(validateArgs("screen_control_fill",{generation:"bad",elementId:"2",text:"hello"}),false);
 });
+
+test("manual contextual-history controls require bounded data", () => {
+  for(const tool of ["history_record_orientation","history_record_location","history_settings"]) assert.equal(validateArgs(tool,{}),true);
+  assert.equal(validateArgs("history_mark",{label:"Workshop",note:"At table"}),true);
+  assert.equal(validateArgs("history_mark",{label:"",note:"x"}),false);
+  assert.equal(validateArgs("history_mark",{label:"x",note:"x".repeat(1025)}),false);
+  assert.equal(validateArgs("history_set_retention",{days:7}),true);
+  assert.equal(validateArgs("history_set_retention",{days:365}),true);
+  assert.equal(validateArgs("history_set_retention",{days:0}),false);
+  assert.equal(validateArgs("history_set_retention",{days:1.5}),false);
+});
