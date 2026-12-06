@@ -41,6 +41,7 @@ class SessionService : Service() {
     private val physicalSensors by lazy { PhysicalSensors(this) }
     private val nativeTools by lazy { NativeTools(this) }
     private val vaultTools by lazy { VaultTools(this) }
+    private val incomingFiles by lazy { IncomingFiles(this) }
     @Volatile private var socket: WebSocket? = null
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
@@ -48,6 +49,7 @@ class SessionService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        IncomingFiles.cleanStale(this)
         notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Android Serviteur session", NotificationManager.IMPORTANCE_LOW)
             .apply { description = "Shows when the remote device session is active" })
     }
@@ -86,7 +88,7 @@ class SessionService : Service() {
                     try {
                         val tool = request.getString("tool")
                         val args = request.optJSONObject("arguments") ?: JSONObject()
-                        require(tool == "browser_navigate" || tool in NativeTools.names || tool in VaultTools.names || args.length() == 0)
+                        require(tool == "browser_navigate" || tool in NativeTools.names || tool in VaultTools.names || tool in IncomingFiles.names || args.length() == 0)
                         val data = when (tool) {
                             "device_status" -> JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("androidVersion", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
                             "battery_status" -> battery()
@@ -107,6 +109,7 @@ class SessionService : Service() {
                                 try { task.get(3, TimeUnit.SECONDS) } finally { task.cancel(false) }
                             }
                             in VaultTools.names -> vaultTools.execute(tool, args)
+                            in IncomingFiles.names -> incomingFiles.execute(tool, args)
                             in NativeTools.names -> {
                                 if (tool in listOf("app_open", "apps_list", "settings_open", "haptic_feedback", "location_get")) {
                                     val task = FutureTask<JSONObject> {
@@ -165,6 +168,7 @@ class SessionService : Service() {
         NativeTools.selectedDocument = null
         VaultTools.tree = null
         VaultTools.writable = false
+        IncomingFiles.reset()
         val old = socket
         socket = null
         old?.cancel()
@@ -178,6 +182,7 @@ class SessionService : Service() {
         NativeTools.selectedDocument = null
         VaultTools.tree = null
         VaultTools.writable = false
+        IncomingFiles.reset()
         val old = socket
         socket = null
         old?.cancel()
@@ -220,7 +225,7 @@ class SessionService : Service() {
     private fun capabilities(): JSONObject {
         val features = JSONArray()
         packageManager.systemAvailableFeatures.mapNotNull { it.name }.sorted().forEach { features.put(it) }
-        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get", "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop") + NativeTools.names + VaultTools.names)
+        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get", "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop") + NativeTools.names + VaultTools.names + IncomingFiles.names)
         return JSONObject().put("sdk", Build.VERSION.SDK_INT).put("features", features).put("tools", names)
             .put("supportedAbis", JSONArray(Build.SUPPORTED_ABIS.toList()))
             .put("supported64BitAbis", JSONArray(Build.SUPPORTED_64_BIT_ABIS.toList()))
