@@ -88,3 +88,9 @@ test("sensor requests use known keys and bounded integer windows", () => {
   assert.equal(validateArgs("level_measure",{}),true);
   assert.equal(validateArgs("compass_get",{}),true);
 });
+
+test("foreground location acquisition validates provider selection", () => {
+  for(const provider of ["automatic","gps","network"]) assert.equal(validateArgs("location_refresh",{provider}),true);
+  for(const args of [{provider:"passive"},{provider:"gps",background:true},{},{provider:42}]) assert.equal(validateArgs("location_refresh",args),false);
+  assert.equal(validateArgs("location_refresh_status",{}),true);
+});
