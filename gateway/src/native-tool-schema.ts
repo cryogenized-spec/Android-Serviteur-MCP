@@ -757,5 +757,80 @@ export const nativeTools = [
       "destructiveHint": false,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "browser_inspect",
+    "description": "Inspect visible headings and interactive controls on the locally shared GeckoView page. No hidden content or form values.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "browser_click",
+    "description": "Activate a visible element from the latest inspection of the locally shared page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "generation": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "elementId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,2}$"
+        }
+      },
+      "required": [
+        "generation",
+        "elementId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "browser_fill",
+    "description": "Fill a visible ordinary text input from the latest inspection; excludes credential fields.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "generation": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "elementId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,2}$"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "generation",
+        "elementId",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
   }
 ];
