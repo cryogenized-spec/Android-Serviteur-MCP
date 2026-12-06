@@ -164,7 +164,7 @@ class SessionService : Service() {
                             in IncomingFiles.names -> incomingFiles.execute(tool, args)
                             in NativeTools.names -> {
                                 if (tool in listOf("app_open", "apps_list", "app_share_text", "app_compose_email", "app_view_url", "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map", "settings_open", "haptic_feedback", "location_get", "location_refresh", "location_refresh_status", "activity_start", "activity_stop",
-                                    "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll")) {
+                                    "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll", "history_record_location")) {
                                     val task = FutureTask<JSONObject> {
                                         check(active && socket === ws)
                                         nativeTools.execute(tool, args)
