@@ -121,15 +121,15 @@ class BrowserActivity : Activity() {
         pendingPage?.result?.completeExceptionally(IllegalStateException("Page sharing ended"))
         pendingPage = null
     }
-    private fun installPageBridge(engine: GeckoRuntime) {
+    private fun installPageBridge(engine: GeckoRuntime, target: GeckoSession) {
         engine.webExtensionController.ensureBuiltIn("resource://android/assets/page-controls/", "page-controls@serviteur.local").accept(
             { extension ->
                 if (extension == null || isDestroyed) return@accept
-                session.webExtensionController.setMessageDelegate(extension, object : WebExtension.MessageDelegate {
+                target.webExtensionController.setMessageDelegate(extension, object : WebExtension.MessageDelegate {
                     override fun onConnect(port: WebExtension.Port) {
-                        if (port.sender.session !== session || !port.sender.isTopLevel || !validUrl(port.sender.url)) return
-                        pagePorts[session] = port
-                        if (this@BrowserActivity.session === session) pagePort = port
+                        if (port.sender.session !== target || !port.sender.isTopLevel || !validUrl(port.sender.url)) return
+                        pagePorts[target] = port
+                        if (this@BrowserActivity.session === target) pagePort = port
                         port.setDelegate(object : WebExtension.PortDelegate {
                             override fun onPortMessage(message: Any, port: WebExtension.Port) {
                                 val p = pendingPage ?: return
@@ -144,7 +144,7 @@ class BrowserActivity : Activity() {
                                 else p.result.complete(value)
                             }
                             override fun onDisconnect(port: WebExtension.Port) {
-                                if (pagePorts[session] === port) pagePorts.remove(session)
+                                if (pagePorts[target] === port) pagePorts.remove(target)
                                 if (pagePort === port) { pagePort = null; revokePage() }
                             }
                         })
@@ -194,10 +194,10 @@ class BrowserActivity : Activity() {
         val engine = runtime ?: error("Browser runtime not initialized")
         val next = GeckoSession()
         tabs.add(BrowserTab(next))
-        selectTab(tabs.lastIndex)
         configureSession(next)
         next.open(engine)
-        installPageBridge(engine)
+        selectTab(tabs.lastIndex)
+        installPageBridge(engine, next)
         next.loadUri("about:blank")
         return tabSummary()
     }
@@ -288,7 +288,7 @@ class BrowserActivity : Activity() {
         configureSession(session)
         val engine = runtime ?: GeckoRuntime.create(applicationContext).also { runtime = it }
         session.open(engine)
-        installPageBridge(engine)
+        installPageBridge(engine, session)
         view.setSession(session)
         session.loadUri("about:blank")
     }
