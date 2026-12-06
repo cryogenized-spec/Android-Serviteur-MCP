@@ -54,3 +54,7 @@ Android 11+ supports a cancellable, single-fix location request. `location_refre
 ## Phase 13: Reconnect and page interaction
 
 A visible, explicitly started service retries interrupted transport with exponential delays capped at 60 seconds. Normal gateway closes and permanent authentication/configuration failures stop the session. There is no command replay, boot restart or restoration of revoked document grants. The local user can stop the session at any time. A bundled GeckoView extension exposes visible top-level HTTPS page headings and interactive elements via a session-scoped native messaging port. The local page-sharing switch authorizes DOM inspection and interaction for the current page; it resets on page change, pause and disconnect. Element IDs are tied to the most recent inspection; actions invalidate that inspection. No arbitrary JavaScript execution, password values, hidden DOM, iframe content or browser cookies are exposed. Clicks and ordinary text entry may be rejected by websites that require trusted input events. No physical handset validation yet.
+
+## Phase 14: native app interoperability
+
+Three foreground tools open Android's native chooser for text sharing, email composition and HTTPS links. The user chooses the target app and completes any external action. No automatic sending, private app database access, credential retrieval or accessibility-based remote control is included. The email intent supplies a draft only. Also correct MIME validation in the gateway and add regression coverage.
