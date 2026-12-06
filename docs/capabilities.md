@@ -38,3 +38,7 @@ The separate Obsidian Serviteur initiative is consolidated into Android Serviteu
 ## Phase 7: selected-document transfer and handset diagnostics
 
 The selected-file chunk tool reads up to 64 KiB per call using the document provider's seekable file descriptor, with explicit offset, base64 encoding and a SHA-256 chunk checksum. Non-seekable providers are unsupported. This is a read-only transfer primitive, not yet an upload or cross-connector transfer pipeline. The selected document is cleared when the service is destroyed. The capability report now includes supported ABIs and device model. Primary physical test target: Xiaomi Redmi 15 4G, ARM64 build subject to on-device ABI confirmation. No Cloudflare deployment is included.
+
+## Phase 8: Incoming document staging
+
+Five incoming file tools add begin/chunk/finish/status/cancel. One transfer at a time is staged in private cache with sequential offsets, a 64 KiB chunk size and a 128 MiB initial implementation bound. SHA-256 verifies the full staged file before export. The owner selects the final destination via ACTION_CREATE_DOCUMENT; the MCP client cannot choose an arbitrary destination. Save runs off the UI thread, and the staged file is removed after successful provider write or session teardown. A failed provider write may leave a partial destination; the local export does not yet verify destination readback. There is no direct Google Drive transfer pipeline, persistence across sessions or background synchronisation.
