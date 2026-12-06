@@ -256,6 +256,13 @@ export default {
         try {
           const data = await device.fetch(new Request("https://internal/run", { method: "POST", body: JSON.stringify({ tool: name, arguments: args }) }));
           const value = await data.json();
+          if (name === "browser_screenshot" && data.ok) {
+            const image = value as {base64?: unknown; mimeType?: unknown; width?: unknown; height?: unknown};
+            if (image.mimeType === "image/jpeg" && typeof image.base64 === "string" && image.base64.length <= 2000000 && /^[A-Za-z0-9+/]+={0,2}$/.test(image.base64)) {
+              return result({ content: [{ type: "image", mimeType: image.mimeType, data: image.base64 }], isError: false });
+            }
+            return result({ content: [{type:"text",text:"Invalid screenshot response"}], isError:true });
+          }
           return result({ content: [{ type: "text", text: JSON.stringify(value) }], isError: !data.ok });
         } catch { return result({ content: [{ type: "text", text: "Device unavailable" }], isError: true }); }
       }
