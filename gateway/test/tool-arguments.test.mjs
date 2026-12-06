@@ -115,3 +115,12 @@ test("native app intents constrain inputs and allow draft-only sharing", () => {
   assert.equal(validateArgs("file_receive_begin",{...base,mimeType:"application/vnd.example+json"}),true);
   assert.equal(validateArgs("file_receive_begin",{...base,mimeType:"application/test value"}),false);
 });
+
+test("activity-history tools enforce precise bounded query scopes", () => {
+  for (const name of ["activity_start","activity_stop","activity_status","history_clear"]) assert.equal(validateArgs(name,{}),true);
+  assert.equal(validateArgs("history_get",{sinceUnixMs:0,limit:200}),true);
+  assert.equal(validateArgs("history_summary",{sinceUnixMs:1765000000000}),true);
+  assert.equal(validateArgs("history_get",{sinceUnixMs:-1,limit:10}),false);
+  assert.equal(validateArgs("history_get",{sinceUnixMs:0,limit:201}),false);
+  assert.equal(validateArgs("history_summary",{sinceUnixMs:"0"}),false);
+});
