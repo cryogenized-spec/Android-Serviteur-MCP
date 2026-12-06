@@ -15,6 +15,12 @@ import android.view.View
 import android.widget.*
 
 class MainActivity : Activity() {
+    companion object {
+        @Volatile var visibleActivity: MainActivity? = null
+            private set
+        private const val LOCATION_PERMISSION = 102
+        private const val SELECT_DOCUMENT = 103
+    }
     private lateinit var endpoint: EditText
     private lateinit var token: EditText
     private lateinit var remember: CheckBox
@@ -62,7 +68,7 @@ class MainActivity : Activity() {
         notice = TextView(this)
         connectButton = Button(this).apply { text = "Connect"; setOnClickListener { requestConnect() } }
         disconnectButton = Button(this).apply { text = "Disconnect"; setOnClickListener { disconnect() } }
-        panel.addView(TextView(this).apply { text = "Android Serviteur · Phase 4\nDevice and browser session" })
+        panel.addView(TextView(this).apply { text = "Android Serviteur · Phase 5\nDevice, browser and native tools" })
         panel.addView(endpoint)
         panel.addView(token)
         panel.addView(remember)
@@ -82,6 +88,30 @@ class MainActivity : Activity() {
             }
         })
         panel.addView(Button(this).apply { text = "Open Serviteur browser"; setOnClickListener { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) } })
+        panel.addView(Button(this).apply {
+            text = "Enable location access (while using Serviteur)"
+            setOnClickListener {
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), LOCATION_PERMISSION)
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Select a document for the active session"
+            setOnClickListener {
+                if (!SessionService.active) { notice.text = "Connect first"; return@setOnClickListener }
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }, SELECT_DOCUMENT)
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Clear shared document"
+            setOnClickListener {
+                NativeTools.selectedDocument = null
+                notice.text = "Document no longer shared"
+            }
+        })
         panel.addView(status)
         panel.addView(notice)
         panel.addView(TextView(this).apply {
@@ -140,12 +170,36 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LOCATION_PERMISSION) {
+            notice.text = if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) "Location permission granted; cached fixes are available while Serviteur is visible" else "Location permission not granted"
+            return
+        }
         if (requestCode != notificationPermission) return
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startSession()
         else notice.text = "Notification permission is required for a visible remote session."
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != SELECT_DOCUMENT || resultCode != RESULT_OK || !SessionService.active) return
+        val uri = data?.data ?: return
+        if (uri.scheme != "content") return
+        NativeTools.selectedDocument = uri
+        notice.text = "Selected document is available to this session until cleared or disconnected"
+    }
+
+    override fun onResume() {
+        super.onResume()
+        visibleActivity = this
+    }
+
+    override fun onPause() {
+        if (visibleActivity === this) visibleActivity = null
+        super.onPause()
+    }
+
     private fun disconnect() {
+        NativeTools.selectedDocument = null
         if (SessionService.active) {
             stopService(Intent(this, SessionService::class.java))
         }
