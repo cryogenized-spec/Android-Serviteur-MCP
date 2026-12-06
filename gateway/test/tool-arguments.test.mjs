@@ -124,3 +124,9 @@ test("activity-history tools enforce precise bounded query scopes", () => {
   assert.equal(validateArgs("history_get",{sinceUnixMs:0,limit:201}),false);
   assert.equal(validateArgs("history_summary",{sinceUnixMs:"0"}),false);
 });
+
+test("screen-sharing status and screenshot tools accept no extra arguments", () => {
+  assert.equal(validateArgs("screen_share_status",{}),true);
+  assert.equal(validateArgs("screen_share_snapshot",{}),true);
+  assert.equal(validateArgs("screen_share_snapshot",{record:true}),false);
+});
