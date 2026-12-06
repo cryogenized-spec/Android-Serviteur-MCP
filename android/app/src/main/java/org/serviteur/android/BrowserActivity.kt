@@ -19,6 +19,8 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import org.mozilla.geckoview.ScreenLength
+import org.mozilla.geckoview.WebExtension
+import java.util.UUID
 
 /** One user-opened GeckoView browser. Remote requests operate only while it is visible. */
 class BrowserActivity : Activity() {
@@ -64,6 +66,32 @@ class BrowserActivity : Activity() {
                     .put("width", scaled.width).put("height", scaled.height)
             } finally { if (scaled !== bitmap) scaled.recycle(); bitmap.recycle() }
         }
+        fun pageCommand(tool: String, args: JSONObject): JSONObject {
+            val result = CompletableFuture<JSONObject>()
+            val handler = Handler(Looper.getMainLooper())
+            check(handler.post {
+                if (result.isDone) return@post
+                try {
+                    val browser = visibleBrowser ?: error("Open the Serviteur browser")
+                    check(SessionService.active && browser.hasWindowFocus() && browser.pageSharing)
+                    val port = browser.pagePort ?: error("Page extension not connected; reload the page")
+                    val url = browser.location ?: error("No page")
+                    check(validUrl(url) && port.sender.url == url && !browser.loading)
+                    val id = UUID.randomUUID().toString()
+                    check(browser.pendingPage == null)
+                    browser.pendingPage = PendingPage(id, result, port, url)
+                    val message = JSONObject(args.toString()).put("id", id).put("tool", tool).put("url", url)
+                    port.postMessage(message)
+                    handler.postDelayed({
+                        if (browser.pendingPage?.id == id) {
+                            browser.pendingPage = null
+                            result.completeExceptionally(IllegalStateException("Page response timed out"))
+                        }
+                    }, 3500)
+                } catch (e: Exception) { result.completeExceptionally(e) }
+            })
+            return try { result.get(4, TimeUnit.SECONDS) } finally { result.cancel(false) }
+        }
         private fun validUrl(url: String): Boolean = runCatching {
             val parsed = URI(url)
             parsed.scheme.equals("https", true) && !parsed.host.isNullOrBlank() &&
@@ -73,6 +101,51 @@ class BrowserActivity : Activity() {
             val parsed = URI(url ?: return null)
             URI(parsed.scheme, null, parsed.host, parsed.port, parsed.path, null, null).toASCIIString()
         }.getOrNull()
+    }
+    private data class PendingPage(val id: String, val result: CompletableFuture<JSONObject>, val port: WebExtension.Port, val url: String)
+    private var pendingPage: PendingPage? = null
+    private var pagePort: WebExtension.Port? = null
+    private var pageSharing = false
+    private var extensionReady = false
+    private lateinit var sharePage: CheckBox
+    private fun revokePage() {
+        pageSharing = false
+        if (::sharePage.isInitialized) sharePage.isChecked = false
+        pendingPage?.result?.completeExceptionally(IllegalStateException("Page sharing ended"))
+        pendingPage = null
+    }
+    private fun installPageBridge(engine: GeckoRuntime) {
+        engine.webExtensionController.ensureBuiltIn("resource://android/assets/page-controls/", "page-controls@serviteur.local").accept(
+            { extension ->
+                if (extension == null || isDestroyed) return@accept
+                session.webExtensionController.setMessageDelegate(extension, object : WebExtension.MessageDelegate {
+                    override fun onConnect(port: WebExtension.Port) {
+                        if (port.sender.session !== session || !port.sender.isTopLevel || !validUrl(port.sender.url)) return
+                        pagePort = port
+                        port.setDelegate(object : WebExtension.PortDelegate {
+                            override fun onPortMessage(message: Any, port: WebExtension.Port) {
+                                val p = pendingPage ?: return
+                                if (p.port !== port || message !is JSONObject || message.optString("id") != p.id) return
+                                pendingPage = null
+                                if (!SessionService.active || visibleBrowser !== this@BrowserActivity || !hasWindowFocus() || !pageSharing || location != p.url || port.sender.url != p.url) {
+                                    p.result.completeExceptionally(IllegalStateException("Page changed or sharing ended"))
+                                    return
+                                }
+                                val value = message.optJSONObject("result")
+                                if (value == null || value.toString().length > 100000) p.result.completeExceptionally(IllegalStateException("Invalid page response"))
+                                else p.result.complete(value)
+                            }
+                            override fun onDisconnect(port: WebExtension.Port) {
+                                if (pagePort === port) { pagePort = null; revokePage() }
+                            }
+                        })
+                    }
+                }, "serviteurPage")
+                extensionReady = true
+                sharePage.isEnabled = true
+            },
+            { _ -> if (!isDestroyed) status.text = "Page extension unavailable; basic browser still works" }
+        )
     }
     private val session = GeckoSession()
     private lateinit var view: GeckoView
@@ -109,6 +182,19 @@ class BrowserActivity : Activity() {
         panel.addView(controls)
         panel.addView(actions)
         panel.addView(status)
+        sharePage = CheckBox(this).apply {
+            text = "Allow AI to inspect and interact with this page"
+            isEnabled = false
+            setOnCheckedChangeListener { _, checked ->
+                pageSharing = checked && SessionService.active && extensionReady && !loading && location?.let { validUrl(it) } == true
+                if (checked && !pageSharing) isChecked = false
+                if (!checked) {
+                    pendingPage?.result?.completeExceptionally(IllegalStateException("Page sharing ended"))
+                    pendingPage = null
+                }
+            }
+        }
+        panel.addView(sharePage)
         view = GeckoView(this)
         panel.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(panel)
@@ -124,12 +210,14 @@ class BrowserActivity : Activity() {
                 return GeckoResult.fromValue(if (validUrl(request.uri) || request.uri == "about:blank") AllowOrDeny.ALLOW else AllowOrDeny.DENY)
             }
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
+                if (location != url) revokePage()
                 location = url
                 if (!address.hasFocus()) address.setText(url.orEmpty())
             }
         })
         session.setProgressDelegate(object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
+                revokePage()
                 loading = true
                 lastLoadSuccess = null
                 title = ""
@@ -143,6 +231,7 @@ class BrowserActivity : Activity() {
         })
         val engine = runtime ?: GeckoRuntime.create(applicationContext).also { runtime = it }
         session.open(engine)
+        installPageBridge(engine)
         view.setSession(session)
         session.loadUri("about:blank")
     }
@@ -158,6 +247,7 @@ class BrowserActivity : Activity() {
         .put("lastLoadSuccess", lastLoadSuccess ?: JSONObject.NULL)
         .put("canGoBack", canBack).put("canGoForward", canForward)
         .put("visible", true).put("urlQueryAndFragmentOmitted", true)
+        .put("pageBridgeReady", extensionReady && pagePort != null).put("pageSharing", pageSharing)
     private fun executeVisible(tool: String, args: JSONObject): JSONObject {
         if (tool == "browser_navigate") {
             require(args.length() == 1 && args.opt("url") is String)
@@ -184,8 +274,9 @@ class BrowserActivity : Activity() {
         return JSONObject().put("accepted", true).put("completion", "Use browser_status to check page load")
     }
     override fun onResume() { super.onResume(); visibleBrowser = this }
-    override fun onPause() { if (visibleBrowser === this) visibleBrowser = null; super.onPause() }
+    override fun onPause() { revokePage(); if (visibleBrowser === this) visibleBrowser = null; super.onPause() }
     override fun onDestroy() {
+        revokePage()
         if (visibleBrowser === this) visibleBrowser = null
         if (::view.isInitialized) view.releaseSession()
         if (session.isOpen) session.close()
