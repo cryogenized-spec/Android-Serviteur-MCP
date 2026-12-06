@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         notice = TextView(this)
         connectButton = Button(this).apply { text = "Connect"; setOnClickListener { requestConnect() } }
         disconnectButton = Button(this).apply { text = "Disconnect"; setOnClickListener { disconnect() } }
-        panel.addView(TextView(this).apply { text = "Android Serviteur · Phase 3\nRead-only device session" })
+        panel.addView(TextView(this).apply { text = "Android Serviteur · Phase 4\nDevice and browser session" })
         panel.addView(endpoint)
         panel.addView(token)
         panel.addView(remember)
@@ -81,6 +81,7 @@ class MainActivity : Activity() {
                 } catch (_: Exception) { notice.text = "Could not completely remove saved pairing" }
             }
         })
+        panel.addView(Button(this).apply { text = "Open Serviteur browser"; setOnClickListener { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) } })
         panel.addView(status)
         panel.addView(notice)
         panel.addView(TextView(this).apply {
