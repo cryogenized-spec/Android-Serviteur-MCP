@@ -13,7 +13,7 @@ import java.util.UUID
 /** On-demand assistive UI interaction. Android Accessibility must be enabled manually in Settings. */
 class ServiteurAccessibilityService: AccessibilityService() {
     companion object {
-        private var connected: ServiteurAccessibilityService? = null // Android main thread
+        @Volatile private var connected: ServiteurAccessibilityService? = null // Android main thread
         private const val PREF = "serviteur_accessibility_control"
         private fun enabled(context: Context) = context.getSharedPreferences(PREF,Context.MODE_PRIVATE)
             .getBoolean("user_enabled",false)
