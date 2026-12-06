@@ -103,3 +103,15 @@ test("page controls accept only inspected element IDs and ordinary text", () => 
   for (const args of [{generation,elementId:"0"},{generation,elementId:"#password"},{generation:"bad",elementId:"1"},{generation,elementId:"1",script:"x"}]) assert.equal(validateArgs("browser_click",args),false);
   assert.equal(validateArgs("browser_fill",{generation,elementId:"1",text:"x".repeat(4097)}),false);
 });
+
+test("native app intents constrain inputs and allow draft-only sharing", () => {
+  assert.equal(validateArgs("app_share_text",{text:"Hello"}),true);
+  assert.equal(validateArgs("app_share_text",{text:" "}),false);
+  assert.equal(validateArgs("app_compose_email",{recipient:"test@example.org",subject:"Test",body:"Hello"}),true);
+  assert.equal(validateArgs("app_compose_email",{recipient:"test@example.org?bcc=x",subject:"Test",body:"Hello"}),false);
+  assert.equal(validateArgs("app_view_url",{url:"https://example.org"}),true);
+  for (const url of ["javascript:alert(1)","file:///etc/passwd","https://user:pass@example.org"]) assert.equal(validateArgs("app_view_url",{url}),false);
+  const base = {name:"test.bin",totalBytes:1,sha256:"a".repeat(64)};
+  assert.equal(validateArgs("file_receive_begin",{...base,mimeType:"application/vnd.example+json"}),true);
+  assert.equal(validateArgs("file_receive_begin",{...base,mimeType:"application/test value"}),false);
+});
