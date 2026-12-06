@@ -196,13 +196,18 @@ class NativeTools(private val context: Context) {
                 val uri = requireDocument()
                 val type = context.contentResolver.getType(uri) ?: "application/octet-stream"
                 if (tool == "app_share_selected_document") {
-                    Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM,uri)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        .setClipData(android.content.ClipData.newRawUri("Selected document",uri))
+                    Intent(Intent.ACTION_SEND).apply {
+                        setType(type)
+                        putExtra(Intent.EXTRA_STREAM,uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        clipData = android.content.ClipData.newRawUri("Selected document",uri)
+                    }
                 } else {
-                    Intent(Intent.ACTION_VIEW).setDataAndType(uri,type)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        .setClipData(android.content.ClipData.newRawUri("Selected document",uri))
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri,type)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        clipData = android.content.ClipData.newRawUri("Selected document",uri)
+                    }
                 }
             }
             "app_dial" -> {
