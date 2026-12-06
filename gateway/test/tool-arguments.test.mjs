@@ -58,3 +58,18 @@ test("selected document chunks enforce integer offsets and bounded sizes", () =>
     assert.equal(validateArgs("files_selected_read_chunk", args), false);
   }
 });
+
+test("incoming transfers validate names, offsets, hash and encoded chunk sizes", () => {
+  const transferId = "12345678-1234-1234-1234-123456789abc";
+  const begin = {name:"report.pdf",mimeType:"application/pdf",totalBytes:5,sha256:"a".repeat(64)};
+  assert.equal(validateArgs("file_receive_begin",begin),true);
+  for(const name of ["../file.pdf","/file.pdf",".."," "]) assert.equal(validateArgs("file_receive_begin",{...begin,name}),false);
+  assert.equal(validateArgs("file_receive_begin",{...begin,totalBytes:134217729}),false);
+  assert.equal(validateArgs("file_receive_begin",{...begin,sha256:"bad"}),false);
+  assert.equal(validateArgs("file_receive_chunk",{transferId,offset:0,base64:"aGVsbG8="}),true);
+  for (const base64 of ["","a","!!!!","a".repeat(87384)]) assert.equal(validateArgs("file_receive_chunk",{transferId,offset:0,base64}),false);
+  assert.equal(validateArgs("file_receive_chunk",{transferId,offset:-1,base64:"YQ=="}),false);
+  assert.equal(validateArgs("file_receive_finish",{transferId}),true);
+  assert.equal(validateArgs("file_receive_cancel",{transferId:"bad"}),false);
+  assert.equal(validateArgs("file_receive_status",{}),true);
+});
