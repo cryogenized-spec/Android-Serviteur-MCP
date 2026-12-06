@@ -94,3 +94,12 @@ test("foreground location acquisition validates provider selection", () => {
   for(const args of [{provider:"passive"},{provider:"gps",background:true},{},{provider:42}]) assert.equal(validateArgs("location_refresh",args),false);
   assert.equal(validateArgs("location_refresh_status",{}),true);
 });
+
+test("page controls accept only inspected element IDs and ordinary text", () => {
+  const generation = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(validateArgs("browser_inspect",{}),true);
+  assert.equal(validateArgs("browser_click",{generation,elementId:"12"}),true);
+  assert.equal(validateArgs("browser_fill",{generation,elementId:"1",text:"Hello"}),true);
+  for (const args of [{generation,elementId:"0"},{generation,elementId:"#password"},{generation:"bad",elementId:"1"},{generation,elementId:"1",script:"x"}]) assert.equal(validateArgs("browser_click",args),false);
+  assert.equal(validateArgs("browser_fill",{generation,elementId:"1",text:"x".repeat(4097)}),false);
+});
