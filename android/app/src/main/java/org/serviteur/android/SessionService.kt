@@ -131,7 +131,7 @@ class SessionService : Service() {
                             in VaultTools.names -> vaultTools.execute(tool, args)
                             in IncomingFiles.names -> incomingFiles.execute(tool, args)
                             in NativeTools.names -> {
-                                if (tool in listOf("app_open", "apps_list", "settings_open", "haptic_feedback", "location_get", "location_refresh", "location_refresh_status")) {
+                                if (tool in listOf("app_open", "apps_list", "app_share_text", "app_compose_email", "app_view_url", "settings_open", "haptic_feedback", "location_get", "location_refresh", "location_refresh_status")) {
                                     val task = FutureTask<JSONObject> {
                                         check(active && socket === ws)
                                         nativeTools.execute(tool, args)
