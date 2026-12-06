@@ -1255,5 +1255,127 @@ export const nativeTools = [
       "destructiveHint": false,
       "openWorldHint": true
     }
+  },
+  {
+    "name": "screen_control_status",
+    "description": "Report OS AccessibilityService availability and locally enabled assistive control state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "screen_control_inspect",
+    "description": "Inspect visible accessibility nodes in the current unlocked Android app, after local enabling and OS consent.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "screen_control_click",
+    "description": "Activate a currently visible node previously inspected, identified by short-lived generation and elementId.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "generation": {
+          "type": "string",
+          "pattern": "^[a-f0-9-]{36}$"
+        },
+        "elementId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,2}$"
+        }
+      },
+      "required": [
+        "generation",
+        "elementId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "screen_control_fill",
+    "description": "Set text in a visible non-password editable field selected by inspection.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "generation": {
+          "type": "string",
+          "pattern": "^[a-f0-9-]{36}$"
+        },
+        "elementId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,2}$"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "generation",
+        "elementId",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "screen_control_scroll",
+    "description": "Scroll an inspected visible scrollable node in one direction.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "generation": {
+          "type": "string",
+          "pattern": "^[a-f0-9-]{36}$"
+        },
+        "elementId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,2}$"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "forward",
+            "backward"
+          ]
+        }
+      },
+      "required": [
+        "generation",
+        "elementId",
+        "direction"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
   }
 ];
