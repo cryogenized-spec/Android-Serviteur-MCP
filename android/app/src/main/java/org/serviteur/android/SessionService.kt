@@ -102,7 +102,7 @@ class SessionService : Service() {
                     try {
                         val tool = request.getString("tool")
                         val args = request.optJSONObject("arguments") ?: JSONObject()
-                        require(tool in listOf("sensor_read", "sensor_sample") || tool == "browser_navigate" || tool == "browser_scroll" || tool in NativeTools.names || tool in VaultTools.names || tool in IncomingFiles.names || args.length() == 0)
+                        require(tool in listOf("sensor_read", "sensor_sample", "browser_click", "browser_fill") || tool == "browser_navigate" || tool == "browser_scroll" || tool in NativeTools.names || tool in VaultTools.names || tool in IncomingFiles.names || args.length() == 0)
                         val data = when (tool) {
                             "device_status" -> JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("androidVersion", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
                             "battery_status" -> battery()
@@ -119,6 +119,7 @@ class SessionService : Service() {
                             "level_measure" -> physicalSensors.level()
                             "compass_get" -> physicalSensors.compass()
                             "browser_screenshot" -> BrowserActivity.captureVisible()
+                            "browser_inspect", "browser_click", "browser_fill" -> BrowserActivity.pageCommand(tool, args)
                             "browser_status", "browser_scroll", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop" -> {
                                 val task = FutureTask<JSONObject> {
                                     check(active && socket === ws)
@@ -175,6 +176,7 @@ class SessionService : Service() {
         VaultTools.writable = false
         IncomingFiles.reset()
         FreshLocation.clear()
+        BrowserActivity.endPageSharing()
         val pairing = currentPairing ?: run { finishSession("Disconnected"); return }
         val delay = minOf(60_000L, 1000L shl failures.coerceIn(0, 6))
         failures = (failures + 1).coerceAtMost(6)
@@ -221,6 +223,7 @@ class SessionService : Service() {
         VaultTools.writable = false
         IncomingFiles.reset()
         FreshLocation.clear()
+        BrowserActivity.endPageSharing()
         val old = socket
         socket = null
         old?.cancel()
@@ -240,6 +243,7 @@ class SessionService : Service() {
         VaultTools.writable = false
         IncomingFiles.reset()
         FreshLocation.clear()
+        BrowserActivity.endPageSharing()
         val old = socket
         socket = null
         old?.cancel()
@@ -282,7 +286,7 @@ class SessionService : Service() {
     private fun capabilities(): JSONObject {
         val features = JSONArray()
         packageManager.systemAvailableFeatures.mapNotNull { it.name }.sorted().forEach { features.put(it) }
-        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get", "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop", "browser_screenshot", "browser_scroll", "sensor_read", "sensor_sample", "level_measure", "compass_get") + NativeTools.names + VaultTools.names + IncomingFiles.names)
+        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get", "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop", "browser_screenshot", "browser_scroll", "sensor_read", "sensor_sample", "level_measure", "compass_get", "browser_inspect", "browser_click", "browser_fill") + NativeTools.names + VaultTools.names + IncomingFiles.names)
         return JSONObject().put("sdk", Build.VERSION.SDK_INT).put("features", features).put("tools", names)
             .put("supportedAbis", JSONArray(Build.SUPPORTED_ABIS.toList()))
             .put("supported64BitAbis", JSONArray(Build.SUPPORTED_64_BIT_ABIS.toList()))
