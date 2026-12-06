@@ -20,6 +20,7 @@ class MainActivity : Activity() {
             private set
         private const val LOCATION_PERMISSION = 102
         private const val SELECT_DOCUMENT = 103
+        private const val SELECT_VAULT = 104
     }
     private lateinit var endpoint: EditText
     private lateinit var token: EditText
@@ -112,6 +113,23 @@ class MainActivity : Activity() {
                 notice.text = "Document no longer shared"
             }
         })
+        panel.addView(Button(this).apply {
+            text = "Select Obsidian vault folder"
+            setOnClickListener {
+                if (!SessionService.active) { notice.text = "Connect first"; return@setOnClickListener }
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }, SELECT_VAULT)
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Clear shared vault"
+            setOnClickListener {
+                VaultTools.tree = null
+                VaultTools.writable = false
+                notice.text = "Vault no longer shared"
+            }
+        })
         panel.addView(status)
         panel.addView(notice)
         panel.addView(TextView(this).apply {
@@ -181,6 +199,15 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SELECT_VAULT) {
+            if (resultCode != RESULT_OK || !SessionService.active) return
+            val uri = data?.data ?: return
+            if (uri.scheme != "content" || !android.provider.DocumentsContract.isTreeUri(uri)) return
+            VaultTools.writable = (data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
+            VaultTools.tree = uri
+            notice.text = "Vault shared with the active session; clear or disconnect to stop access"
+            return
+        }
         if (requestCode != SELECT_DOCUMENT || resultCode != RESULT_OK || !SessionService.active) return
         val uri = data?.data ?: return
         if (uri.scheme != "content") return
@@ -200,6 +227,8 @@ class MainActivity : Activity() {
 
     private fun disconnect() {
         NativeTools.selectedDocument = null
+        VaultTools.tree = null
+        VaultTools.writable = false
         if (SessionService.active) {
             stopService(Intent(this, SessionService::class.java))
         }
