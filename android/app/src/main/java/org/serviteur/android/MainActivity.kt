@@ -21,7 +21,9 @@ class MainActivity : Activity() {
         private const val LOCATION_PERMISSION = 102
         private const val SELECT_DOCUMENT = 103
         private const val SELECT_VAULT = 104
+        private const val SAVE_INCOMING = 105
     }
+    private var pendingExportId: String? = null
     private lateinit var endpoint: EditText
     private lateinit var token: EditText
     private lateinit var remember: CheckBox
@@ -47,6 +49,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        pendingExportId = state?.getString("pendingExportId")
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 48, 32, 32)
@@ -69,7 +72,7 @@ class MainActivity : Activity() {
         notice = TextView(this)
         connectButton = Button(this).apply { text = "Connect"; setOnClickListener { requestConnect() } }
         disconnectButton = Button(this).apply { text = "Disconnect"; setOnClickListener { disconnect() } }
-        panel.addView(TextView(this).apply { text = "Android Serviteur · Phase 5\nDevice, browser and native tools" })
+        panel.addView(TextView(this).apply { text = "Android Serviteur\nDevice, browser, vault and file transfer" })
         panel.addView(endpoint)
         panel.addView(token)
         panel.addView(remember)
@@ -128,6 +131,25 @@ class MainActivity : Activity() {
                 VaultTools.tree = null
                 VaultTools.writable = false
                 notice.text = "Vault no longer shared"
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Save received file"
+            setOnClickListener {
+                val pending = IncomingFiles.pendingExport()
+                if (pending == null) { notice.text = "No verified incoming file to save"; return@setOnClickListener }
+                pendingExportId = pending.first
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = pending.third
+                        putExtra(Intent.EXTRA_TITLE, pending.second)
+                        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    }, SAVE_INCOMING)
+                } catch (_: Exception) {
+                    pendingExportId = null
+                    notice.text = "No document provider available"
+                }
             }
         })
         panel.addView(status)
@@ -197,8 +219,27 @@ class MainActivity : Activity() {
         else notice.text = "Notification permission is required for a visible remote session."
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("pendingExportId", pendingExportId)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SAVE_INCOMING) {
+            val id = pendingExportId
+            pendingExportId = null
+            val uri = data?.data
+            if (resultCode != RESULT_OK || id == null || uri == null) return
+            notice.text = "Saving received file…"
+            Thread {
+                val saved = runCatching { IncomingFiles.save(applicationContext, id, uri) }.getOrDefault(false)
+                runOnUiThread {
+                    notice.text = if (saved) "Received file saved" else "Save failed; check the destination. A partial document may remain."
+                }
+            }.start()
+            return
+        }
         if (requestCode == SELECT_VAULT) {
             if (resultCode != RESULT_OK || !SessionService.active) return
             val uri = data?.data ?: return
