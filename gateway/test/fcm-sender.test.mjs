@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHmac, generateKeyPairSync, webcrypto } from "node:crypto";
+import { createHmac, generateKeyPairSync } from "node:crypto";
 import { sendFcmWake } from "../src/fcm.ts";
 
 test("FCM sender refuses missing service credentials without network requests", async () => {
@@ -12,8 +12,6 @@ test("FCM sender refuses missing service credentials without network requests", 
 
 test("FCM wake uses short-lived Google OAuth and signed wake_v1 data", async () => {
   const originalFetch = globalThis.fetch;
-  const originalCrypto = globalThis.crypto;
-  globalThis.crypto = webcrypto;
   const { privateKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
     privateKeyEncoding: { type: "pkcs8", format: "pem" },
@@ -61,6 +59,5 @@ test("FCM wake uses short-lived Google OAuth and signed wake_v1 data", async () 
     assert.equal(seen.length, 2);
   } finally {
     globalThis.fetch = originalFetch;
-    globalThis.crypto = originalCrypto;
   }
 });
