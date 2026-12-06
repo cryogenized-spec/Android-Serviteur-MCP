@@ -36,7 +36,7 @@ class NativeTools(private val context: Context) {
             "settings_open", "haptic_feedback", "notifications_status", "notification_post",
             "files_selected_metadata", "files_selected_read_text", "files_selected_read_chunk",
             "activity_start", "activity_stop", "activity_status", "history_get", "history_summary", "history_clear",
-            "screen_share_status", "screen_share_snapshot")
+            "screen_share_status", "screen_share_snapshot", "wake_status", "wake_registration_token")
         @Volatile var selectedDocument: Uri? = null
         private const val MAX_TEXT_BYTES = 65536
         private const val MESSAGE_CHANNEL = "serviteur_messages"
@@ -66,6 +66,8 @@ class NativeTools(private val context: Context) {
             "history_clear" -> { ContextStore(context).use { it.clearAll() }; JSONObject().put("cleared",true) }
             "screen_share_status" -> ScreenCaptureService.status()
             "screen_share_snapshot" -> ScreenCaptureService.snapshot()
+            "wake_status" -> WakeConfig.status(context)
+            "wake_registration_token" -> { foreground(); JSONObject().put("token",WakeConfig.registrationToken(context)) }
             "apps_list" -> apps()
             "app_open" -> openApp(args)
             "app_share_text", "app_compose_email", "app_view_url" -> appIntent(tool, args)
