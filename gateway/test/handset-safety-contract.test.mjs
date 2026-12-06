@@ -31,7 +31,10 @@ test("accessibility control is Android-granted and locally enabled",()=>{
 test("activity recognition is opt-in, locally stored and bounded",()=>{
   assert.match(manifest,/ACTIVITY_RECOGNITION/);
   assert.match(read("app/src/main/java/org/serviteur/android/ActivityHistory.kt"),/requestActivityUpdates\(30_000L/);
-  assert.match(read("app/src/main/java/org/serviteur/android/ContextStore.kt"),/30L \* 86400000/);
+  const store = read("app/src/main/java/org/serviteur/android/ContextStore.kt");
+  assert.match(store,/retentionDays\(\)\.toLong\(\) \* 86400000/);
+  assert.match(store,/days in 1\.\.365/);
+  assert.match(store,/LIMIT 10000|LIMIT 10000|LIMIT 10000|ORDER BY id DESC LIMIT 10000/);
   assert.ok(names.has("history_clear"));
 });
 test("FCM wake requires explicit configuration, opt-in and authenticated messages",()=>{
