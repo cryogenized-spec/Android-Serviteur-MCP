@@ -74,3 +74,7 @@ Firebase Messaging is an optional opt-in feature. Import a client-side Firebase 
 ## GeckoView multi-tab and file chooser
 
 The embedded browser maintains multiple GeckoSession objects and one visible GeckoView, releasing its current session before selecting another. Local buttons and four MCP tools open, list, switch and close sessions. Only the currently visible tab can share a page or screenshot. GeckoView file-input prompts use Android's user-controlled document picker; unsupported responses produce a visible download request through Android DownloadManager for ordinary HTTPS URLs. The DownloadManager path does not inherit GeckoView cookies, so authenticated downloads may need another mechanism. Tab state and upload prompts are transient, and runtime behaviour still requires handset verification.
+
+## Extended native Android application integration
+
+Additional tools share or view only the document explicitly selected through Android's system picker, open a dialer or SMS composer without sending, and open coordinate-specific maps through ordinary Android intent resolution. They require the unlocked, focused Serviteur activity. The system application chooser and each target application's native permissions remain authoritative. No direct access to Google Drive account credentials or private app databases is conferred.
