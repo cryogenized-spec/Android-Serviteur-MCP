@@ -173,6 +173,28 @@ class MainActivity : Activity() {
                 notice.text = "Screen interaction disabled"
             }
         })
+        panel.addView(Button(this).apply {
+            text = "Cycle history retention (7 / 30 / 90 days)"
+            setOnClickListener {
+                val current = ContextStore(this@MainActivity).use { it.retentionDays() }
+                val next = when (current) { 7 -> 30; 30 -> 90; else -> 7 }
+                val setting = ContextStore(this@MainActivity).use { it.setRetentionDays(next) }
+                notice.text = "Local history retention: " + setting.getInt("retentionDays") + " days"
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Delete local activity and physical history"
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Delete local physical history?")
+                    .setMessage("This deletes all stored classifications and manually recorded physical context from this handset.")
+                    .setNegativeButton("Cancel",null)
+                    .setPositiveButton("Delete") { _, _ ->
+                        ContextStore(this@MainActivity).use { it.clearAll() }
+                        notice.text = "All local history deleted"
+                    }.show()
+            }
+        })
         panel.addView(Button(this).apply { text = "Open bubble level"; setOnClickListener { startActivity(Intent(this@MainActivity, LevelActivity::class.java)) } })
         panel.addView(Button(this).apply { text = "Open Serviteur browser"; setOnClickListener { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) } })
         panel.addView(Button(this).apply {
