@@ -9,7 +9,12 @@ export function validateArgs(tool: string, args: unknown): args is Record<string
   const noteText = (v: unknown): v is string => typeof v === "string" && new TextEncoder().encode(v).length <= 65536;
   const transferId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
   const transferOffset = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 134217728;
+  const sensorKeys = ["accelerometer","linearAcceleration","gravity","gyroscope","magneticField","rotationVector","gameRotationVector","light","proximity","pressure","ambientTemperature","relativeHumidity"];
+  const knownSensor = (v: unknown): v is string => typeof v === "string" && sensorKeys.includes(v);
+  const integerIn = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
   switch (tool) {
+    case "sensor_read": return only("sensor") && knownSensor(a.sensor);
+    case "sensor_sample": return only("sensor","durationMs","rateHz") && knownSensor(a.sensor) && integerIn(a.durationMs,100,3000) && integerIn(a.rateHz,1,50);
     case "browser_scroll": return only("x", "y") && typeof a.x === "number" && Number.isFinite(a.x) && a.x >= -3 && a.x <= 3 && typeof a.y === "number" && Number.isFinite(a.y) && a.y >= -3 && a.y <= 3;
     case "file_receive_begin": return only("name", "mimeType", "totalBytes", "sha256") && string(a.name, 255) && a.name !== "." && a.name !== ".." && !/[\/\\\x00-\x1f]/.test(a.name) && string(a.mimeType,127) && /^[A-Za-z0-9!#  switch (tool) {^_.+-]+\/[A-Za-z0-9!#  switch (tool) {^_.+-]+$/.test(a.mimeType) && transferOffset(a.totalBytes) && typeof a.sha256 === "string" && /^[a-f0-9]{64}$/.test(a.sha256);
     case "file_receive_chunk": return only("transferId", "offset", "base64") && transferId(a.transferId) && transferOffset(a.offset) && typeof a.base64 === "string" && a.base64.length >= 4 && a.base64.length <= 87384 && a.base64.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(a.base64) && (a.base64.length / 4 * 3 - (a.base64.endsWith("==") ? 2 : a.base64.endsWith("=") ? 1 : 0)) <= 65536;
