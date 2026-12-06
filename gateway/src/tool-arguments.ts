@@ -15,13 +15,19 @@ export function validateArgs(tool: string, args: unknown): args is Record<string
   const pageGeneration = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
   const pageElement = (v: unknown): v is string => typeof v === "string" && /^[1-9][0-9]{0,2}$/.test(v);
   switch (tool) {
+    case "app_share_text": return only("text") && string(a.text,16384);
+    case "app_compose_email": return only("recipient","subject","body") && string(a.recipient,254) && /^[^\s@,;?&#]+@[^\s@,;?&#]+$/.test(a.recipient) && typeof a.subject === "string" && a.subject.length <= 200 && !/[\r\n]/.test(a.subject) && typeof a.body === "string" && a.body.length <= 16384;
+    case "app_view_url": {
+      if (!only("url") || !string(a.url,8192)) return false;
+      try { const url = new URL(a.url); return url.protocol === "https:" && !!url.hostname && !url.username && !url.password; } catch { return false; }
+    }
     case "browser_click": return only("generation","elementId") && pageGeneration(a.generation) && pageElement(a.elementId);
     case "browser_fill": return only("generation","elementId","text") && pageGeneration(a.generation) && pageElement(a.elementId) && typeof a.text === "string" && a.text.length <= 4096;
     case "location_refresh": return only("provider") && typeof a.provider === "string" && ["automatic","gps","network"].includes(a.provider);
     case "sensor_read": return only("sensor") && knownSensor(a.sensor);
     case "sensor_sample": return only("sensor","durationMs","rateHz") && knownSensor(a.sensor) && integerIn(a.durationMs,100,3000) && integerIn(a.rateHz,1,50);
     case "browser_scroll": return only("x", "y") && typeof a.x === "number" && Number.isFinite(a.x) && a.x >= -3 && a.x <= 3 && typeof a.y === "number" && Number.isFinite(a.y) && a.y >= -3 && a.y <= 3;
-    case "file_receive_begin": return only("name", "mimeType", "totalBytes", "sha256") && string(a.name, 255) && a.name !== "." && a.name !== ".." && !/[\/\\\x00-\x1f]/.test(a.name) && string(a.mimeType,127) && /^[A-Za-z0-9!#  switch (tool) {^_.+-]+\/[A-Za-z0-9!#  switch (tool) {^_.+-]+$/.test(a.mimeType) && transferOffset(a.totalBytes) && typeof a.sha256 === "string" && /^[a-f0-9]{64}$/.test(a.sha256);
+    case "file_receive_begin": return only("name", "mimeType", "totalBytes", "sha256") && string(a.name, 255) && a.name !== "." && a.name !== ".." && !/[\/\\\x00-\x1f]/.test(a.name) && string(a.mimeType,127) && /^[A-Za-z0-9!#!#  switch (tool) {^^_.+-]+\/[A-Za-z0-9!#!#  switch (tool) {^^_.+-]+$/.test(a.mimeType) && transferOffset(a.totalBytes) && typeof a.sha256 === "string" && /^[a-f0-9]{64}$/.test(a.sha256);
     case "file_receive_chunk": return only("transferId", "offset", "base64") && transferId(a.transferId) && transferOffset(a.offset) && typeof a.base64 === "string" && a.base64.length >= 4 && a.base64.length <= 87384 && a.base64.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(a.base64) && (a.base64.length / 4 * 3 - (a.base64.endsWith("==") ? 2 : a.base64.endsWith("=") ? 1 : 0)) <= 65536;
     case "file_receive_finish":
     case "file_receive_cancel": return only("transferId") && transferId(a.transferId);
