@@ -15,7 +15,10 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
-    <application android:label="Android Serviteur" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false" android:allowBackup="false">
+    <application android:name=".ServiteurApplication" android:label="Android Serviteur" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false" android:allowBackup="false">
+        <service android:name=".ServiteurFirebaseService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
         <service android:name=".ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />
         <receiver android:name=".MotionReceiver" android:exported="false" />
         <service android:name=".SessionService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
