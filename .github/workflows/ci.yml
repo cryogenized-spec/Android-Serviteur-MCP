@@ -17,15 +17,15 @@ jobs:
           set -euo pipefail
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-          if [[ ! -f "$sdk/platforms/android-37/android.jar" || ! -d "$sdk/build-tools/36.0.0" ]]; then
+          if [[ ! -f "$sdk/platforms/android-37.0/android.jar" || ! -d "$sdk/build-tools/36.0.0" ]]; then
             manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
             if [[ ! -x "$manager" ]]; then
               manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print -quit)"
             fi
             test -x "$manager"
-            "$manager" --sdk_root="$sdk" "platforms;android-37" "build-tools;36.0.0"
+            "$manager" --sdk_root="$sdk" "platforms;android-37.0" "build-tools;36.0.0"
           fi
-          test -f "$sdk/platforms/android-37/android.jar"
+          test -f "$sdk/platforms/android-37.0/android.jar"
           test -d "$sdk/build-tools/36.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
