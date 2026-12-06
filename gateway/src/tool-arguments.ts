@@ -13,6 +13,7 @@ export function validateArgs(tool: string, args: unknown): args is Record<string
   const knownSensor = (v: unknown): v is string => typeof v === "string" && sensorKeys.includes(v);
   const integerIn = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
   switch (tool) {
+    case "location_refresh": return only("provider") && typeof a.provider === "string" && ["automatic","gps","network"].includes(a.provider);
     case "sensor_read": return only("sensor") && knownSensor(a.sensor);
     case "sensor_sample": return only("sensor","durationMs","rateHz") && knownSensor(a.sensor) && integerIn(a.durationMs,100,3000) && integerIn(a.rateHz,1,50);
     case "browser_scroll": return only("x", "y") && typeof a.x === "number" && Number.isFinite(a.x) && a.x >= -3 && a.x <= 3 && typeof a.y === "number" && Number.isFinite(a.y) && a.y >= -3 && a.y <= 3;
