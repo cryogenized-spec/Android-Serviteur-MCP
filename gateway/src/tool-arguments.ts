@@ -15,6 +15,8 @@ export function validateArgs(tool: string, args: unknown): args is Record<string
   const pageGeneration = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
   const pageElement = (v: unknown): v is string => typeof v === "string" && /^[1-9][0-9]{0,2}$/.test(v);
   switch (tool) {
+    case "browser_tab_select":
+    case "browser_tab_close": return only("index") && integerIn(a.index,0,999);
     case "history_get": return only("sinceUnixMs","limit") && integerIn(a.sinceUnixMs,0,9999999999999) && integerIn(a.limit,1,200);
     case "history_summary": return only("sinceUnixMs") && integerIn(a.sinceUnixMs,0,9999999999999);
     case "app_share_text": return only("text") && string(a.text,16384);
