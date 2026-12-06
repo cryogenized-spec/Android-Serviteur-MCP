@@ -144,3 +144,15 @@ test("tab operations enforce nonnegative tab indices", () => {
   assert.equal(validateArgs("browser_tab_close",{index:-1}),false);
   assert.equal(validateArgs("browser_tab_select",{index:1.5}),false);
 });
+
+test("native app integrations use user-selected documents and bounded payloads", () => {
+  assert.equal(validateArgs("app_share_selected_document",{}),true);
+  assert.equal(validateArgs("app_view_selected_document",{}),true);
+  assert.equal(validateArgs("app_share_selected_document",{path:"/private"}),false);
+  assert.equal(validateArgs("app_dial",{number:"+27 82 123 4567"}),true);
+  assert.equal(validateArgs("app_dial",{number:"*123#"}),false);
+  assert.equal(validateArgs("app_sms_draft",{number:"+27821234567",text:"Hello"}),true);
+  assert.equal(validateArgs("app_open_map",{latitude:-29.1,longitude:31.2}),true);
+  assert.equal(validateArgs("app_open_map",{latitude:NaN,longitude:31.2}),false);
+  assert.equal(validateArgs("app_open_map",{latitude:-91,longitude:31.2}),false);
+});
