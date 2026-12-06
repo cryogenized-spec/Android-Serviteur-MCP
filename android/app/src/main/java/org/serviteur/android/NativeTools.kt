@@ -32,7 +32,7 @@ import java.nio.charset.CodingErrorAction
 class NativeTools(private val context: Context) {
     companion object {
         val names = listOf("thermal_status", "screen_status", "audio_status", "connectivity_details",
-            "camera_inventory", "location_status", "location_get", "location_refresh", "location_refresh_status", "apps_list", "app_open",
+            "camera_inventory", "location_status", "location_get", "location_refresh", "location_refresh_status", "apps_list", "app_open", "app_share_text", "app_compose_email", "app_view_url",
             "settings_open", "haptic_feedback", "notifications_status", "notification_post",
             "files_selected_metadata", "files_selected_read_text", "files_selected_read_chunk")
         @Volatile var selectedDocument: Uri? = null
@@ -43,7 +43,7 @@ class NativeTools(private val context: Context) {
 
     fun execute(tool: String, args: JSONObject): JSONObject {
         when (tool) {
-            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh" -> Unit
+            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh", "app_share_text", "app_compose_email", "app_view_url" -> Unit
             else -> require(args.length() == 0) { "Unexpected arguments" }
         }
         return when (tool) {
@@ -58,6 +58,7 @@ class NativeTools(private val context: Context) {
             "location_refresh_status" -> { foreground(); FreshLocation.status() }
             "apps_list" -> apps()
             "app_open" -> openApp(args)
+            "app_share_text", "app_compose_email", "app_view_url" -> appIntent(tool, args)
             "settings_open" -> openSettings(args)
             "haptic_feedback" -> vibrate(args)
             "notifications_status" -> notificationStatus()
@@ -155,6 +156,42 @@ class NativeTools(private val context: Context) {
             JSONObject().put("package", it.activityInfo.packageName)
                 .put("label", it.loadLabel(context.packageManager).toString())
         }))
+    }
+    private fun appIntent(tool: String, args: JSONObject): JSONObject {
+        val activity = foreground()
+        fun field(key: String, max: Int): String {
+            require(args.opt(key) is String)
+            return args.getString(key).also { require(it.length <= max) }
+        }
+        val intent = when (tool) {
+            "app_share_text" -> {
+                require(args.length() == 1)
+                val text = field("text", 16384)
+                require(text.isNotBlank())
+                Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            }
+            "app_compose_email" -> {
+                require(args.length() == 3)
+                val recipient = field("recipient", 254)
+                val subject = field("subject", 200)
+                val body = field("body", 16384)
+                require(recipient.matches(Regex("[^\\s@,;?&#]+@[^\\s@,;?&#]+")))
+                require(subject.none { it == '\\r' || it == '\\n' })
+                Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", recipient, null))
+                    .putExtra(Intent.EXTRA_EMAIL, arrayOf(recipient))
+                    .putExtra(Intent.EXTRA_SUBJECT, subject).putExtra(Intent.EXTRA_TEXT, body)
+            }
+            "app_view_url" -> {
+                require(args.length() == 1)
+                val url = field("url", 8192)
+                val parsed = java.net.URI(url)
+                require(parsed.scheme.equals("https", true) && !parsed.host.isNullOrBlank() && parsed.rawUserInfo == null)
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+            }
+            else -> error("Unsupported app action")
+        }
+        activity.startActivity(Intent.createChooser(intent, "Choose an app"))
+        return JSONObject().put("status", "chooser_requested").put("accepted", true).put("completed", false)
     }
     private fun openApp(args: JSONObject): JSONObject {
         val activity = foreground()
