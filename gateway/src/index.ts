@@ -256,7 +256,7 @@ export default {
         try {
           const data = await device.fetch(new Request("https://internal/run", { method: "POST", body: JSON.stringify({ tool: name, arguments: args }) }));
           const value = await data.json();
-          if (name === "browser_screenshot" && data.ok) {
+          if ((name === "browser_screenshot" || name === "screen_share_snapshot") && data.ok) {
             const image = value as {base64?: unknown; mimeType?: unknown; width?: unknown; height?: unknown};
             if (image.mimeType === "image/jpeg" && typeof image.base64 === "string" && image.base64.length <= 2000000 && /^[A-Za-z0-9+/]+={0,2}$/.test(image.base64)) {
               return result({ content: [{ type: "image", mimeType: image.mimeType, data: image.base64 }], isError: false });
