@@ -145,7 +145,7 @@ class MainActivity : Activity() {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = pending.third
                         putExtra(Intent.EXTRA_TITLE, pending.second)
-                        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                     }, SAVE_INCOMING)
                 } catch (_: Exception) {
                     pendingExportId = null
@@ -234,9 +234,13 @@ class MainActivity : Activity() {
             if (resultCode != RESULT_OK || id == null || uri == null) return
             notice.text = "Saving received file…"
             Thread {
-                val saved = runCatching { IncomingFiles.save(applicationContext, id, uri) }.getOrDefault(false)
+                val saved = runCatching { IncomingFiles.save(applicationContext, id, uri) }.getOrDefault("failed")
                 runOnUiThread {
-                    notice.text = if (saved) "Received file saved" else "Save failed; check the destination. A partial document may remain."
+                    notice.text = when (saved) {
+                        "verified" -> "Received file saved and checksum verified"
+                        "written_unverified" -> "Received file saved; provider did not allow readback verification"
+                        else -> "Save failed; check the destination. A partial document may remain."
+                    }
                 }
             }.start()
             return
