@@ -7,7 +7,13 @@ export function validateArgs(tool: string, args: unknown): args is Record<string
   const vaultPath = (v: unknown, allowEmpty = false): v is string => typeof v === "string" && v.length <= 1024 && ((allowEmpty && v === "") || (v.split("/").length <= 32 && v.split("/").every(part => part.trim().length > 0 && part.length <= 255 && !part.startsWith(".") && !part.includes("\\") && ![...part].some(c => c.charCodeAt(0) < 32))));
   const markdownPath = (v: unknown): v is string => vaultPath(v) && v.toLowerCase().endsWith(".md");
   const noteText = (v: unknown): v is string => typeof v === "string" && new TextEncoder().encode(v).length <= 65536;
+  const transferId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+  const transferOffset = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 134217728;
   switch (tool) {
+    case "file_receive_begin": return only("name", "mimeType", "totalBytes", "sha256") && string(a.name, 255) && a.name !== "." && a.name !== ".." && !/[\/\\\x00-\x1f]/.test(a.name) && string(a.mimeType,127) && /^[A-Za-z0-9!#  switch (tool) {^_.+-]+\/[A-Za-z0-9!#  switch (tool) {^_.+-]+$/.test(a.mimeType) && transferOffset(a.totalBytes) && typeof a.sha256 === "string" && /^[a-f0-9]{64}$/.test(a.sha256);
+    case "file_receive_chunk": return only("transferId", "offset", "base64") && transferId(a.transferId) && transferOffset(a.offset) && typeof a.base64 === "string" && a.base64.length >= 4 && a.base64.length <= 87384 && a.base64.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(a.base64) && (a.base64.length / 4 * 3 - (a.base64.endsWith("==") ? 2 : a.base64.endsWith("=") ? 1 : 0)) <= 65536;
+    case "file_receive_finish":
+    case "file_receive_cancel": return only("transferId") && transferId(a.transferId);
     case "files_selected_read_chunk": return only("offset", "length") && typeof a.offset === "number" && Number.isInteger(a.offset) && a.offset >= 0 && a.offset <= 1073741824 && typeof a.length === "number" && Number.isInteger(a.length) && a.length >= 1 && a.length <= 65536;
     case "vault_list": return only("path") && vaultPath(a.path, true);
     case "vault_read": return only("path") && markdownPath(a.path);
