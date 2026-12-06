@@ -34,7 +34,7 @@ class NativeTools(private val context: Context) {
         val names = listOf("thermal_status", "screen_status", "audio_status", "connectivity_details",
             "camera_inventory", "location_status", "location_get", "apps_list", "app_open",
             "settings_open", "haptic_feedback", "notifications_status", "notification_post",
-            "files_selected_metadata", "files_selected_read_text")
+            "files_selected_metadata", "files_selected_read_text", "files_selected_read_chunk")
         @Volatile var selectedDocument: Uri? = null
         private const val MAX_TEXT_BYTES = 65536
         private const val MESSAGE_CHANNEL = "serviteur_messages"
@@ -43,7 +43,7 @@ class NativeTools(private val context: Context) {
 
     fun execute(tool: String, args: JSONObject): JSONObject {
         when (tool) {
-            "app_open", "settings_open", "haptic_feedback", "notification_post" -> Unit
+            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk" -> Unit
             else -> require(args.length() == 0) { "Unexpected arguments" }
         }
         return when (tool) {
@@ -62,6 +62,7 @@ class NativeTools(private val context: Context) {
             "notification_post" -> postNotification(args)
             "files_selected_metadata" -> documentMetadata(requireDocument())
             "files_selected_read_text" -> readDocument()
+            "files_selected_read_chunk" -> readChunk(args)
             else -> error("Unsupported native tool")
         }
     }
@@ -216,6 +217,36 @@ class NativeTools(private val context: Context) {
                 result.put("sizeBytes", if (cursor.isNull(1)) JSONObject.NULL else cursor.getLong(1))
             }
         }
+        return result
+    }
+    private fun readChunk(args: JSONObject): JSONObject {
+        require(args.length() == 2 && args.opt("offset") is Number && args.opt("length") is Number)
+        val offset = args.getLong("offset")
+        val length = args.getInt("length")
+        require(offset in 0..(1024L * 1024 * 1024) && length in 1..65536)
+        val uri = requireDocument()
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open selected document")
+        val result = android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
+            val channel = stream.channel
+            // Seekable providers permit random access; non-seekable streams return an error.
+            channel.position(offset)
+            val buffer = ByteArray(length)
+            var count = 0
+            while (count < length) {
+                check(SessionService.active && selectedDocument == uri) { "Document sharing ended" }
+                val n = stream.read(buffer, count, length - count)
+                if (n <= 0) break
+                count += n
+            }
+            val bytes = buffer.copyOf(count)
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it.toInt() and 255) }
+            JSONObject().put("offset", offset).put("bytesRead", count)
+                .put("nextOffset", offset + count).put("eof", count < length)
+                .put("base64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                .put("sha256", digest)
+        }
+        check(SessionService.active && selectedDocument == uri) { "Document sharing ended" }
         return result
     }
     private fun readDocument(): JSONObject {
