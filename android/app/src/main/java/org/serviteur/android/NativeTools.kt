@@ -35,7 +35,8 @@ class NativeTools(private val context: Context) {
             "camera_inventory", "location_status", "location_get", "location_refresh", "location_refresh_status", "apps_list", "app_open", "app_share_text", "app_compose_email", "app_view_url",
             "settings_open", "haptic_feedback", "notifications_status", "notification_post",
             "files_selected_metadata", "files_selected_read_text", "files_selected_read_chunk",
-            "activity_start", "activity_stop", "activity_status", "history_get", "history_summary", "history_clear")
+            "activity_start", "activity_stop", "activity_status", "history_get", "history_summary", "history_clear",
+            "screen_share_status", "screen_share_snapshot")
         @Volatile var selectedDocument: Uri? = null
         private const val MAX_TEXT_BYTES = 65536
         private const val MESSAGE_CHANNEL = "serviteur_messages"
@@ -63,6 +64,8 @@ class NativeTools(private val context: Context) {
             "history_get" -> history(args, false)
             "history_summary" -> history(args, true)
             "history_clear" -> { ContextStore(context).use { it.clearAll() }; JSONObject().put("cleared",true) }
+            "screen_share_status" -> ScreenCaptureService.status()
+            "screen_share_snapshot" -> ScreenCaptureService.snapshot()
             "apps_list" -> apps()
             "app_open" -> openApp(args)
             "app_share_text", "app_compose_email", "app_view_url" -> appIntent(tool, args)
@@ -99,7 +102,7 @@ class NativeTools(private val context: Context) {
         val power = context.getSystemService(PowerManager::class.java)
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         return JSONObject().put("interactive", power.isInteractive).put("deviceLocked", keyguard.isDeviceLocked)
-            .put("screenCaptureSupported", false)
+            .put("screenCaptureSupported", true).put("screenShare",ScreenCaptureService.status())
     }
     private fun audio(): JSONObject {
         val manager = context.getSystemService(AudioManager::class.java)
