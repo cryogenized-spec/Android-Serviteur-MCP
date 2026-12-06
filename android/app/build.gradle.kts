@@ -3,7 +3,9 @@ plugins {
 }
 android {
     namespace = "org.serviteur.android"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     defaultConfig {
         applicationId = "org.serviteur.android"
         minSdk = 26
