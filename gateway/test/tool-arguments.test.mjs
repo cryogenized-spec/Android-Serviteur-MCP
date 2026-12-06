@@ -156,3 +156,14 @@ test("native app integrations use user-selected documents and bounded payloads",
   assert.equal(validateArgs("app_open_map",{latitude:NaN,longitude:31.2}),false);
   assert.equal(validateArgs("app_open_map",{latitude:-91,longitude:31.2}),false);
 });
+
+test("locally enabled screen-control arguments are confined to inspected elements", () => {
+  const generation = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(validateArgs("screen_control_status",{}),true);
+  assert.equal(validateArgs("screen_control_inspect",{}),true);
+  assert.equal(validateArgs("screen_control_click",{generation,elementId:"1"}),true);
+  assert.equal(validateArgs("screen_control_fill",{generation,elementId:"2",text:"hello"}),true);
+  assert.equal(validateArgs("screen_control_scroll",{generation,elementId:"3",direction:"backward"}),true);
+  assert.equal(validateArgs("screen_control_scroll",{generation,elementId:"3",direction:"top"}),false);
+  assert.equal(validateArgs("screen_control_fill",{generation:"bad",elementId:"2",text:"hello"}),false);
+});
