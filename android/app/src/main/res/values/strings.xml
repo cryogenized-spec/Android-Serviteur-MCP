@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="serviteur_accessibility_description">On-demand inspection and control of visible application interfaces only when you enable control locally and connect Serviteur. It does not record screens or collect passwords.</string>
+</resources>
