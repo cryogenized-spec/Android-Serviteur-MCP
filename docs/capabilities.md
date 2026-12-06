@@ -6,14 +6,14 @@ The MCP gateway is client-independent. Each tool must have a stable name, precis
 |---|---|---|
 | Device | Model, battery, network, storage, display, memory, feature discovery | Phase 2 build passed; hardware validation pending |
 | App navigation | User-authorized app opening, Android intents, share targets | Planned |
-| Browser | GeckoView session navigation, tabs, page structure, page actions, screenshot | Planned |
+| Browser | Visible independent GeckoView session, status, navigate, back, forward, reload, stop; tabs, DOM and screenshot later | Phase 4 source implemented; build and handset validation pending |
 | Cross-app interaction | User-initiated visible sessions, supported accessibility UI semantics and OS-mediated capture; honor protected windows, password fields and device lock | Planned; permission and platform compatibility review required |
 | Files | Storage Access Framework grants, app-owned files, metadata and transfers | Planned |
 | Notifications | User-enabled Android notification access, scoped app integration | Planned |
 | Settings | Read permitted settings, open native settings panels; supported changes through Android APIs | Planned |
 | Sensors | Hardware inventory, one-shot motion/environment readings, pitch/roll/magnetic heading and gravity-based level | Phase 2 build passed; hardware validation pending; location and background history planned |
 | Transport | Authenticated device registration, foreground session lifecycle, FCM notification wake-up, secure credential storage | User-started foreground service and optional encrypted pairing implemented in Phase 3 source; runtime validation pending; FCM and registration planned |
-| MCP interoperability | Protocol negotiation, schema validation, structured errors, OAuth registration and client testing | Basic bearer-token HTTP prototype only |
+| MCP interoperability | Protocol negotiation, schema validation, structured errors, OAuth registration and client testing | Bearer-token HTTP with validated browser URL argument and end-to-end argument forwarding; OAuth and client testing planned |
 
 GeckoView is an embedded browser with its own profile, not a direct controller for already installed Firefox or Chrome. Installed applications can be addressed through Android-supported intents or permitted UI interaction; an app's private storage and protected content remain inaccessible. WhatsApp native interaction requires a supported app surface and user-granted access, and must be tested separately. No arbitrary shell, root, silent permission grants, lock-screen bypass or private app database access.
 
