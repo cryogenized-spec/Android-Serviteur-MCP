@@ -176,6 +176,7 @@ class SessionService : Service() {
         VaultTools.writable = false
         IncomingFiles.reset()
         ActivityHistory.stop(this)
+        ScreenCaptureService.stop(this)
         FreshLocation.clear()
         BrowserActivity.endPageSharing()
         val pairing = currentPairing ?: run { finishSession("Disconnected"); return }
@@ -224,6 +225,7 @@ class SessionService : Service() {
         VaultTools.writable = false
         IncomingFiles.reset()
         ActivityHistory.stop(this)
+        ScreenCaptureService.stop(this)
         FreshLocation.clear()
         BrowserActivity.endPageSharing()
         val old = socket
@@ -245,6 +247,7 @@ class SessionService : Service() {
         VaultTools.writable = false
         IncomingFiles.reset()
         ActivityHistory.stop(this)
+        ScreenCaptureService.stop(this)
         FreshLocation.clear()
         BrowserActivity.endPageSharing()
         val old = socket
