@@ -564,5 +564,48 @@ export const nativeTools = [
       "destructiveHint": true,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "browser_screenshot",
+    "description": "Capture the visible Serviteur GeckoView browser viewport as a JPEG image. Requires an active session and focused browser.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "browser_scroll",
+    "description": "Scroll the visible Serviteur browser by fractions of its viewport dimensions; positive y scrolls down.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": -3,
+          "maximum": 3
+        },
+        "y": {
+          "type": "number",
+          "minimum": -3,
+          "maximum": 3
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
   }
 ];
