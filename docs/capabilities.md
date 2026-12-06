@@ -4,20 +4,20 @@ The MCP gateway is client-independent. Each tool must have a stable name, precis
 
 | Module | Proposed capabilities | State |
 |---|---|---|
-| Device | Model, battery, network, storage, display, memory, feature discovery | Implemented in source; pending build/runtime validation |
+| Device | Model, battery, network, storage, display, memory, feature discovery | Phase 2 build passed; hardware validation pending |
 | App navigation | User-authorized app opening, Android intents, share targets | Planned |
 | Browser | GeckoView session navigation, tabs, page structure, page actions, screenshot | Planned |
 | Cross-app interaction | User-initiated visible sessions, supported accessibility UI semantics and OS-mediated capture; honor protected windows, password fields and device lock | Planned; permission and platform compatibility review required |
 | Files | Storage Access Framework grants, app-owned files, metadata and transfers | Planned |
 | Notifications | User-enabled Android notification access, scoped app integration | Planned |
 | Settings | Read permitted settings, open native settings panels; supported changes through Android APIs | Planned |
-| Sensors | Hardware inventory, one-shot motion/environment readings, pitch/roll/magnetic heading and gravity-based level | Implemented in source; pending build and hardware validation; location and background history planned |
-| Transport | Authenticated device registration, foreground session lifecycle, FCM notification wake-up, secure credential storage | Manual session prototype only |
+| Sensors | Hardware inventory, one-shot motion/environment readings, pitch/roll/magnetic heading and gravity-based level | Phase 2 build passed; hardware validation pending; location and background history planned |
+| Transport | Authenticated device registration, foreground session lifecycle, FCM notification wake-up, secure credential storage | User-started foreground service and optional encrypted pairing implemented in Phase 3 source; runtime validation pending; FCM and registration planned |
 | MCP interoperability | Protocol negotiation, schema validation, structured errors, OAuth registration and client testing | Basic bearer-token HTTP prototype only |
 
 GeckoView is an embedded browser with its own profile, not a direct controller for already installed Firefox or Chrome. Installed applications can be addressed through Android-supported intents or permitted UI interaction; an app's private storage and protected content remain inaccessible. WhatsApp native interaction requires a supported app surface and user-granted access, and must be tested separately. No arbitrary shell, root, silent permission grants, lock-screen bypass or private app database access.
 
-A foreground session must remain visibly active when switching apps; phase-one Activity currently disconnects on stop, so this lifecycle needs revision before cross-app tools are implemented.
+Phase 3 moves the socket and tool execution into a private foreground service. Notification permission is required by the application so the ongoing session and Disconnect action are visible. Android 14+ uses the specialUse foreground service type for this user-started session; Play distribution policy compatibility has not been assessed. The service does not restart on boot or after termination, and stops on connection failure. Active sessions send a WebSocket keepalive every 60 seconds; there is no background sensor polling. Optional pairing uses Android Keystore AES-256-GCM encryption with random IVs; credentials are excluded from backups and tool output. Forgetting the pairing also stops the service; server-side token revocation requires rotating the gateway secret. This is not yet a negotiated registration or OAuth flow.
 
 Use the on-device capability report to distinguish implemented tools from hardware features. External client authorization and Android permission grants are independent. Cloudflare only routes requests and replies; rendering and app execution happen on the phone.
 
