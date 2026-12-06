@@ -37,3 +37,17 @@ test("native tool inputs match declared parameter shapes", () => {
   assert.equal(validateArgs("location_get", {background:true}), false);
   assert.equal(validateArgs("files_selected_read_text", {path:"/sdcard"}), false);
 });
+
+test("vault tools confine requests to ordinary relative Markdown paths", () => {
+  const hash = "a".repeat(64);
+  assert.equal(validateArgs("vault_list", {path:""}), true);
+  assert.equal(validateArgs("vault_read", {path:"Daily Logs/2026-12-06.md"}), true);
+  assert.equal(validateArgs("vault_create", {path:"Notes/New.md",text:"# Hello"}), true);
+  assert.equal(validateArgs("vault_update", {path:"Notes/New.md",text:"",expectedSha256:hash}), true);
+  for (const path of ["../note.md","/note.md",".obsidian/plugins/main.js","Notes//file.md","Notes/../file.md","Notes/file.js","Notes\\file.md"]) {
+    assert.equal(validateArgs("vault_read", {path}), false);
+  }
+  assert.equal(validateArgs("vault_update", {path:"note.md",text:"new"}), false);
+  assert.equal(validateArgs("vault_update", {path:"note.md",text:"new",expectedSha256:"bad"}), false);
+  assert.equal(validateArgs("vault_create", {path:"note.md",text:"é".repeat(32769)}), false);
+});
