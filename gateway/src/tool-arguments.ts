@@ -4,7 +4,15 @@ export function validateArgs(tool: string, args: unknown): args is Record<string
   const keys = Object.keys(a);
   const only = (...expected: string[]) => keys.length === expected.length && expected.every(k => Object.prototype.hasOwnProperty.call(a, k));
   const string = (v: unknown, limit: number): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= limit;
+  const vaultPath = (v: unknown, allowEmpty = false): v is string => typeof v === "string" && v.length <= 1024 && ((allowEmpty && v === "") || (v.split("/").length <= 32 && v.split("/").every(part => part.trim().length > 0 && part.length <= 255 && !part.startsWith(".") && !part.includes("\\") && ![...part].some(c => c.charCodeAt(0) < 32))));
+  const markdownPath = (v: unknown): v is string => vaultPath(v) && v.toLowerCase().endsWith(".md");
+  const noteText = (v: unknown): v is string => typeof v === "string" && new TextEncoder().encode(v).length <= 65536;
   switch (tool) {
+    case "vault_list": return only("path") && vaultPath(a.path, true);
+    case "vault_read": return only("path") && markdownPath(a.path);
+    case "vault_mkdir": return only("path") && vaultPath(a.path);
+    case "vault_create": return only("path", "text") && markdownPath(a.path) && noteText(a.text);
+    case "vault_update": return only("path", "text", "expectedSha256") && markdownPath(a.path) && noteText(a.text) && typeof a.expectedSha256 === "string" && /^[a-f0-9]{64}$/.test(a.expectedSha256);
     case "app_open":
       return only("package") && string(a.package, 255) && /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/.test(a.package);
     case "settings_open":
