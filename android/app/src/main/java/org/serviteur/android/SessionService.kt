@@ -175,6 +175,9 @@ class SessionService : Service() {
 
     override fun onDestroy() {
         active = false
+        NativeTools.selectedDocument = null
+        VaultTools.tree = null
+        VaultTools.writable = false
         val old = socket
         socket = null
         old?.cancel()
@@ -219,6 +222,9 @@ class SessionService : Service() {
         packageManager.systemAvailableFeatures.mapNotNull { it.name }.sorted().forEach { features.put(it) }
         val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get", "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop") + NativeTools.names + VaultTools.names)
         return JSONObject().put("sdk", Build.VERSION.SDK_INT).put("features", features).put("tools", names)
+            .put("supportedAbis", JSONArray(Build.SUPPORTED_ABIS.toList()))
+            .put("supported64BitAbis", JSONArray(Build.SUPPORTED_64_BIT_ABIS.toList()))
+            .put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL)
             .put("sessionMode", "foreground_service").put("crossAppControl", false).put("embeddedBrowser", true).put("nativeAppLaunch", true).put("selectedDocumentAccess", true)
     }
     private fun battery(): JSONObject {
