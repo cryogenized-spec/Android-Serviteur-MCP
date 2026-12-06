@@ -11,6 +11,14 @@ import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 import java.net.URI
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import org.mozilla.geckoview.ScreenLength
 
 /** One user-opened GeckoView browser. Remote requests operate only while it is visible. */
 class BrowserActivity : Activity() {
@@ -22,6 +30,39 @@ class BrowserActivity : Activity() {
             val browser = visibleBrowser ?: error("Open the Serviteur browser on the phone first")
             check(SessionService.active) { "No active Serviteur session" }
             return browser.executeVisible(tool, args)
+        }
+        /** Capture only the visible, explicitly shared Serviteur browser surface. */
+        fun captureVisible(): JSONObject {
+            val future = CompletableFuture<Bitmap>()
+            val handler = Handler(Looper.getMainLooper())
+            check(handler.post {
+                if (future.isDone) return@post
+                try {
+                    val browser = visibleBrowser ?: error("Open the Serviteur browser")
+                    check(SessionService.active && browser.hasWindowFocus())
+                    val page = browser.location
+                    browser.view.capturePixels().then(
+                        { bitmap ->
+                            if (bitmap != null && visibleBrowser === browser && browser.hasWindowFocus() && SessionService.active && browser.location == page) future.complete(bitmap)
+                            else future.completeExceptionally(IllegalStateException("Browser visibility or page changed"))
+                            GeckoResult<Void>()
+                        },
+                        { error -> future.completeExceptionally(error); GeckoResult<Void>() }
+                    )
+                } catch (e: Exception) { future.completeExceptionally(e) }
+            })
+            val bitmap = try { future.get(4, TimeUnit.SECONDS) } finally { future.cancel(false) }
+            val ratio = minOf(1.0, 1280.0 / maxOf(bitmap.width, bitmap.height))
+            val scaled = if (ratio < 1.0) Bitmap.createScaledBitmap(bitmap,
+                maxOf(1, (bitmap.width * ratio).toInt()), maxOf(1, (bitmap.height * ratio).toInt()), true) else bitmap
+            try {
+                val out = ByteArrayOutputStream()
+                check(scaled.compress(Bitmap.CompressFormat.JPEG, 75, out))
+                val data = out.toByteArray()
+                check(data.size <= 1500000)
+                return JSONObject().put("mimeType", "image/jpeg").put("base64", Base64.encodeToString(data, Base64.NO_WRAP))
+                    .put("width", scaled.width).put("height", scaled.height)
+            } finally { if (scaled !== bitmap) scaled.recycle(); bitmap.recycle() }
         }
         private fun validUrl(url: String): Boolean = runCatching {
             val parsed = URI(url)
@@ -122,6 +163,14 @@ class BrowserActivity : Activity() {
             require(args.length() == 1 && args.opt("url") is String)
             navigate(args.getString("url"))
             return JSONObject().put("accepted", true).put("completion", "Use browser_status to check page load")
+        }
+        if (tool == "browser_scroll") {
+            require(args.length() == 2 && args.opt("x") is Number && args.opt("y") is Number)
+            val x = args.getDouble("x"); val y = args.getDouble("y")
+            require(x.isFinite() && y.isFinite() && x in -3.0..3.0 && y in -3.0..3.0)
+            check(hasWindowFocus())
+            session.panZoomController.scrollBy(ScreenLength.fromVisualViewportWidth(x), ScreenLength.fromVisualViewportHeight(y))
+            return JSONObject().put("accepted", true)
         }
         require(args.length() == 0)
         when (tool) {
