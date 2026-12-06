@@ -1,6 +1,6 @@
 # Android Serviteur MCP
 
-Native Kotlin Android companion + Cloudflare MCP gateway. The current implementation provides a user-started, authenticated WebSocket session with 81 MCP tools across diagnostics, physical sensors, contextual activity history, visible browser automation, native app integration, local vaults, file transfers, consented screen sharing and optional accessibility control.
+Native Kotlin Android companion + Cloudflare MCP gateway. The current implementation provides a user-started, authenticated WebSocket session with 86 MCP tools across diagnostics, physical sensors, contextual activity history, visible browser automation, native app integration, local vaults, file transfers, consented screen sharing and optional accessibility control.
 
 ## Build
 - Android: JDK 17, Android SDK 37.2, Gradle 9.6.0 (AGP 9.5.3; built-in Kotlin with KGP 2.4.20). Run `cd android && gradle :app:assembleDebug`. CI also builds an APK.
@@ -35,3 +35,6 @@ The Android source is now structured for local physical-activity recording (perm
 To enable FCM, import a matching Firebase Android client configuration on the handset and save encrypted pairing; see [FCM wake instructions](docs/fcm-wake.md). Google/Firebase project creation and signing credentials are not embedded, and cloud sender deployment remains a separate phase.
 
 **Build success does not mean a real Redmi 15 4G has been tested.** Follow the [handset smoke-test matrix](docs/handset-smoke-test.md) to validate Android system permissions, UI navigation, screenshot delivery, file sharing, activity recognition, HyperOS background management and FCM delivery. Cloudflare Worker deployment, MCP OAuth registration and end-to-end ChatGPT connector validation are still deferred.
+
+## Personal physical history controls
+The user controls how much history is retained locally (1–365 days; initially 30), with an upper bound of 10,000 observations. The phone presents a retention selector and a confirmation dialog to delete everything. Authorized MCP tools may query or erase history and, only when explicitly requested, record device orientation, a recent permitted location fix or a manual observation. The activity classifier remains opt-in. These measurements describe a device and probabilistic classification, **not** a verified human direction, intent or activity duration.
