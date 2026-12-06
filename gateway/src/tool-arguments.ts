@@ -12,7 +12,11 @@ export function validateArgs(tool: string, args: unknown): args is Record<string
   const sensorKeys = ["accelerometer","linearAcceleration","gravity","gyroscope","magneticField","rotationVector","gameRotationVector","light","proximity","pressure","ambientTemperature","relativeHumidity"];
   const knownSensor = (v: unknown): v is string => typeof v === "string" && sensorKeys.includes(v);
   const integerIn = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
+  const pageGeneration = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+  const pageElement = (v: unknown): v is string => typeof v === "string" && /^[1-9][0-9]{0,2}$/.test(v);
   switch (tool) {
+    case "browser_click": return only("generation","elementId") && pageGeneration(a.generation) && pageElement(a.elementId);
+    case "browser_fill": return only("generation","elementId","text") && pageGeneration(a.generation) && pageElement(a.elementId) && typeof a.text === "string" && a.text.length <= 4096;
     case "location_refresh": return only("provider") && typeof a.provider === "string" && ["automatic","gps","network"].includes(a.provider);
     case "sensor_read": return only("sensor") && knownSensor(a.sensor);
     case "sensor_sample": return only("sensor","durationMs","rateHz") && knownSensor(a.sensor) && integerIn(a.durationMs,100,3000) && integerIn(a.rateHz,1,50);
