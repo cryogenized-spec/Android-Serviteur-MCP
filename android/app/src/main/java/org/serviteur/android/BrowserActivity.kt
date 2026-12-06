@@ -328,10 +328,11 @@ class BrowserActivity : Activity() {
                 val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
                 pendingUpload = prompt to result
                 try {
+                    val acceptedTypes = prompt.mimeTypes
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
-                        type = if (prompt.mimeTypes?.size == 1) prompt.mimeTypes[0] else "*/*"
-                        if ((prompt.mimeTypes?.size ?: 0) > 1) putExtra(Intent.EXTRA_MIME_TYPES,prompt.mimeTypes)
+                        type = if (acceptedTypes != null && acceptedTypes.size == 1) acceptedTypes[0] else "*/*"
+                        if (acceptedTypes != null && acceptedTypes.size > 1) putExtra(Intent.EXTRA_MIME_TYPES,acceptedTypes)
                         putExtra(Intent.EXTRA_ALLOW_MULTIPLE,prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
