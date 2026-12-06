@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -14,6 +15,7 @@
         </intent>
     </queries>
     <application android:label="Android Serviteur" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false" android:allowBackup="false">
+        <receiver android:name=".MotionReceiver" android:exported="false" />
         <service android:name=".SessionService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started visible remote companion session with on-demand device observations and disconnect control" />
         </service>
