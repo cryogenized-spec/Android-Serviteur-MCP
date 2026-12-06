@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
@@ -46,6 +47,36 @@ class SessionService : Service() {
     private var currentPairing: Pairing? = null
     private var failures = 0
     private var retry: Runnable? = null
+    private var lastNetwork: Network? = null
+    private var connectionCallback: ConnectivityManager.NetworkCallback? = null
+    private fun watchNetwork() {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                main.post {
+                    val old = lastNetwork
+                    lastNetwork = network
+                    if (!active) return@post
+                    if (old != null && old != network) {
+                        socket?.let { recover(it) }
+                    }
+                    val pairing = currentPairing
+                    if (socket == null && pairing != null) {
+                        retry?.let(main::removeCallbacks)
+                        retry = null
+                        runCatching { connectSocket(pairing) }
+                    }
+                }
+            }
+            override fun onLost(network: Network) {
+                main.post { if (lastNetwork == network) lastNetwork = null }
+            }
+        }
+        runCatching {
+            manager.registerDefaultNetworkCallback(callback)
+            connectionCallback = callback
+        }
+    }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -53,6 +84,7 @@ class SessionService : Service() {
     override fun onCreate() {
         super.onCreate()
         IncomingFiles.cleanStale(this)
+        watchNetwork()
         notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Android Serviteur session", NotificationManager.IMPORTANCE_LOW)
             .apply { description = "Shows when the remote device session is active" })
     }
@@ -259,6 +291,10 @@ class SessionService : Service() {
         old?.cancel()
         if (sessionStatus.startsWith("Connected") || sessionStatus.startsWith("Connecting") || sessionStatus.startsWith("Reconnecting")) sessionStatus = "Disconnected"
         stopForeground(STOP_FOREGROUND_REMOVE)
+        connectionCallback?.let { callback ->
+            runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback) }
+        }
+        connectionCallback = null
         client.dispatcher.executorService.shutdown()
         client.connectionPool.evictAll()
         super.onDestroy()
