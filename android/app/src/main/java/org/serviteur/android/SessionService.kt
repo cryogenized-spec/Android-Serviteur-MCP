@@ -39,6 +39,7 @@ class SessionService : Service() {
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .pingInterval(60, TimeUnit.SECONDS).build()
     private val physicalSensors by lazy { PhysicalSensors(this) }
+    private val nativeTools by lazy { NativeTools(this) }
     @Volatile private var socket: WebSocket? = null
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
@@ -84,7 +85,7 @@ class SessionService : Service() {
                     try {
                         val tool = request.getString("tool")
                         val args = request.optJSONObject("arguments") ?: JSONObject()
-                        require(tool == "browser_navigate" || args.length() == 0)
+                        require(tool == "browser_navigate" || tool in NativeTools.names || args.length() == 0)
                         val data = when (tool) {
                             "device_status" -> JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("androidVersion", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
                             "battery_status" -> battery()
@@ -104,11 +105,21 @@ class SessionService : Service() {
                                 check(main.post(task))
                                 try { task.get(3, TimeUnit.SECONDS) } finally { task.cancel(false) }
                             }
+                            in NativeTools.names -> {
+                                if (tool in listOf("app_open", "apps_list", "settings_open", "haptic_feedback", "location_get")) {
+                                    val task = FutureTask<JSONObject> {
+                                        check(active && socket === ws)
+                                        nativeTools.execute(tool, args)
+                                    }
+                                    check(main.post(task))
+                                    try { task.get(3, TimeUnit.SECONDS) } finally { task.cancel(false) }
+                                } else nativeTools.execute(tool, args)
+                            }
                             else -> throw IllegalArgumentException("Unsupported tool")
                         }
                         reply.put("result", data)
                     } catch (_: Exception) {
-                        reply.put("error", "Tool unavailable or execution failed; browser tools require the visible Serviteur browser")
+                        reply.put("error", "Tool unavailable, permission denied, invalid arguments or execution failed; check the tool requirements and the handset")
                     }
                     if (socket === ws && active) ws.send(reply.toString())
                 }
@@ -149,6 +160,7 @@ class SessionService : Service() {
 
     private fun finishSession(message: String) {
         active = false
+        NativeTools.selectedDocument = null
         val old = socket
         socket = null
         old?.cancel()
@@ -201,9 +213,9 @@ class SessionService : Service() {
     private fun capabilities(): JSONObject {
         val features = JSONArray()
         packageManager.systemAvailableFeatures.mapNotNull { it.name }.sorted().forEach { features.put(it) }
-        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get", "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop"))
+        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get", "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop") + NativeTools.names)
         return JSONObject().put("sdk", Build.VERSION.SDK_INT).put("features", features).put("tools", names)
-            .put("sessionMode", "foreground_service").put("crossAppControl", false).put("embeddedBrowser", true)
+            .put("sessionMode", "foreground_service").put("crossAppControl", false).put("embeddedBrowser", true).put("nativeAppLaunch", true).put("selectedDocumentAccess", true)
     }
     private fun battery(): JSONObject {
         val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
