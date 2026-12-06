@@ -36,7 +36,8 @@ class MainActivity : Activity() {
     private val notificationPermission = 101
     private val refresh = object : Runnable {
         override fun run() {
-            status.text = SessionService.sessionStatus
+            val locationState = FreshLocation.status().optString("state", "idle")
+            status.text = SessionService.sessionStatus + if (locationState == "idle") "" else "\nLocation: " + locationState.replace('_', ' ')
             val active = SessionService.active
             connectButton.isEnabled = !active
             disconnectButton.isEnabled = active
@@ -97,6 +98,13 @@ class MainActivity : Activity() {
             text = "Enable location access (while using Serviteur)"
             setOnClickListener {
                 requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), LOCATION_PERMISSION)
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Refresh location"
+            setOnClickListener {
+                notice.text = runCatching { FreshLocation.start(this@MainActivity, "automatic").optString("state") }
+                    .getOrElse { "Connect, grant Android location permission and keep Serviteur visible" }
             }
         })
         panel.addView(Button(this).apply {
@@ -212,7 +220,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == LOCATION_PERMISSION) {
-            notice.text = if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) "Location permission granted; cached fixes are available while Serviteur is visible" else "Location permission not granted"
+            notice.text = if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) "Location permission granted; location refresh is available while Serviteur is visible" else "Location permission not granted"
             return
         }
         if (requestCode != notificationPermission) return
@@ -267,7 +275,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        if (visibleActivity === this) visibleActivity = null
+        if (visibleActivity === this) { visibleActivity = null; FreshLocation.clear() }
         super.onPause()
     }
 
