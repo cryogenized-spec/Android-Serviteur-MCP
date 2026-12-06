@@ -43,5 +43,27 @@ class ContextStore(context: Context): SQLiteOpenHelper(context.applicationContex
         }
         return JSONObject().put("observations",rows).put("retentionDays",30).put("limit",limit)
     }
+    fun summary(since: Long): JSONObject {
+        require(since >= 0)
+        val result = JSONObject()
+        val groups = mutableMapOf<String, Int>()
+        var count = 0
+        var lastTime = 0L
+        readableDatabase.query("observations",arrayOf("time_ms","payload"),"time_ms >= ?",arrayOf(since.toString()),
+            null,null,"time_ms DESC","10000").use { c ->
+            while (c.moveToNext()) {
+                count++
+                if (lastTime == 0L) lastTime = c.getLong(0)
+                val kind = runCatching { JSONObject(c.getString(1)).optString("activity","unknown") }.getOrDefault("unknown")
+                groups[kind] = (groups[kind] ?: 0) + 1
+            }
+        }
+        result.put("count",count).put("lastObservationUnixMs",if (lastTime == 0L) JSONObject.NULL else lastTime)
+            .put("source","classified observations; counts do not represent duration")
+            .put("sinceUnixMs",since)
+        val categories = JSONArray()
+        for ((label,n) in groups.toSortedMap()) categories.put(JSONObject().put("activity",label).put("samples",n))
+        return result.put("categories",categories)
+    }
     fun clearAll() { writableDatabase.delete("observations",null,null) }
 }
