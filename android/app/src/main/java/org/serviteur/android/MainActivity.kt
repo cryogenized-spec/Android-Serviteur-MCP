@@ -22,6 +22,7 @@ class MainActivity : Activity() {
         private const val SELECT_DOCUMENT = 103
         private const val SELECT_VAULT = 104
         private const val SAVE_INCOMING = 105
+        private const val ACTIVITY_PERMISSION = 106
     }
     private var pendingExportId: String? = null
     private lateinit var endpoint: EditText
@@ -38,6 +39,7 @@ class MainActivity : Activity() {
         override fun run() {
             val locationState = FreshLocation.status().optString("state", "idle")
             status.text = SessionService.sessionStatus + if (locationState == "idle") "" else "\nLocation: " + locationState.replace('_', ' ')
+            status.append("\nActivity history: " + ActivityHistory.status().optString("state"))
             val active = SessionService.active
             connectButton.isEnabled = !active
             disconnectButton.isEnabled = active
@@ -91,6 +93,24 @@ class MainActivity : Activity() {
                     notice.text = "Saved pairing removed"
                 } catch (_: Exception) { notice.text = "Could not completely remove saved pairing" }
             }
+        })
+        panel.addView(Button(this).apply {
+            text = "Grant physical activity permission"
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= 29) requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), ACTIVITY_PERMISSION)
+                else notice.text = "Physical activity permission not required on this Android version"
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Start local activity history"
+            setOnClickListener {
+                notice.text = runCatching { ActivityHistory.start(this@MainActivity).optString("state") }
+                    .getOrElse { "Connect first and grant physical activity permission" }
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Stop local activity history"
+            setOnClickListener { notice.text = ActivityHistory.stop(applicationContext).optString("state") }
         })
         panel.addView(Button(this).apply { text = "Open bubble level"; setOnClickListener { startActivity(Intent(this@MainActivity, LevelActivity::class.java)) } })
         panel.addView(Button(this).apply { text = "Open Serviteur browser"; setOnClickListener { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) } })
@@ -219,6 +239,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == ACTIVITY_PERMISSION) {
+            notice.text = if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) "Physical activity permission granted" else "Physical activity permission denied"
+            return
+        }
         if (requestCode == LOCATION_PERMISSION) {
             notice.text = if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) "Location permission granted; location refresh is available while Serviteur is visible" else "Location permission not granted"
             return
