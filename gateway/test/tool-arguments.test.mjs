@@ -79,3 +79,12 @@ test("browser viewport inputs are finite and bounded", () => {
   for (const args of [{x:0,y:4},{x:NaN,y:0},{x:0,y:"1"},{x:0},{x:0,y:0,extra:true}]) assert.equal(validateArgs("browser_scroll",args),false);
   assert.equal(validateArgs("browser_screenshot",{}),true);
 });
+
+test("sensor requests use known keys and bounded integer windows", () => {
+  assert.equal(validateArgs("sensor_read",{sensor:"accelerometer"}),true);
+  assert.equal(validateArgs("sensor_read",{sensor:"unknown"}),false);
+  assert.equal(validateArgs("sensor_sample",{sensor:"gyroscope",durationMs:1000,rateHz:25}),true);
+  for(const args of [{sensor:"gyroscope",durationMs:3001,rateHz:25},{sensor:"gyroscope",durationMs:1000,rateHz:51},{sensor:"gyroscope",durationMs:99,rateHz:1},{sensor:"gyroscope",durationMs:1000,rateHz:1.5},{sensor:"unknown",durationMs:1000,rateHz:25},{sensor:"light",durationMs:1000,rateHz:1,background:true}]) assert.equal(validateArgs("sensor_sample",args),false);
+  assert.equal(validateArgs("level_measure",{}),true);
+  assert.equal(validateArgs("compass_get",{}),true);
+});
