@@ -1,8 +1,22 @@
 import { nativeTools } from "./native-tool-schema";
 import { validateArgs } from "./tool-arguments";
 import { DurableObject } from "cloudflare:workers";
+import { sendFcmWake } from "./fcm";
 
-interface Env { DEVICE: DurableObjectNamespace<DeviceSession>; DEVICE_TOKEN: string; MCP_TOKEN: string }
+interface Env {
+  DEVICE: DurableObjectNamespace<DeviceSession>;
+  DEVICE_TOKEN: string;
+  MCP_TOKEN: string;
+  FIREBASE_PROJECT_ID?: string;
+  FCM_SERVICE_ACCOUNT_JSON?: string;
+}
+const gatewayToolNames = new Set(["wake_gateway_register", "wake_gateway_status", "wake_gateway_forget", "wake_device"]);
+const gatewayTools = [
+  { name: "wake_gateway_register", description: "While the Android session is connected, privately register its enabled Firebase wake token with this gateway. The token is never returned.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: false, openWorldHint: false } },
+  { name: "wake_gateway_status", description: "Read whether the gateway has a registered wake target and whether the Android session is connected. No secrets are returned.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
+  { name: "wake_gateway_forget", description: "Delete the registered Firebase wake destination from private gateway storage. Does not change Android settings.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true } },
+  { name: "wake_device", description: "Request a signed, high-priority Firebase wake for the previously registered Android device; this does not confirm delivery or connection.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: false, openWorldHint: true } }
+] as const;
 const tools = [
   {
     "name": "device_status",
@@ -218,7 +232,8 @@ const tools = [
       "openWorldHint": true
     }
   },
-  ...nativeTools
+  ...nativeTools,
+  ...gatewayTools
 ];
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 function allowed(request: Request, secret: string | undefined) {
@@ -252,7 +267,25 @@ export default {
         const name = body.params?.name;
         if (!tools.some(t => t.name === name)) return error(-32602, "Unknown tool");
         const args = body.params?.arguments === undefined ? {} : body.params.arguments;
-        if (!validateArgs(name, args)) return error(-32602, "Invalid tool arguments");
+        if (gatewayToolNames.has(name) ? (args === null || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length !== 0) : !validateArgs(name, args)) return error(-32602, "Invalid tool arguments");
+        if (gatewayToolNames.has(name)) {
+          try {
+            if (name === "wake_device") {
+              const saved = await device.fetch(new Request("https://internal/gateway-token"));
+              if (!saved.ok) return result({ content: [{ type: "text", text: "No previously registered wake target" }], isError: true });
+              const { token } = await saved.json() as { token: string };
+              const delivery = await sendFcmWake(env, token);
+              return result({ content: [{ type: "text", text: JSON.stringify({ ...delivery, deviceConnectionConfirmed: false }) }], isError: false });
+            }
+            const path = name === "wake_gateway_register" ? "/gateway-register" : name === "wake_gateway_forget" ? "/gateway-forget" : "/gateway-status";
+            const response = await device.fetch(new Request("https://internal" + path, { method: name === "wake_gateway_status" ? "GET" : "POST" }));
+            const value = await response.json();
+            return result({ content: [{ type: "text", text: JSON.stringify(value) }], isError: !response.ok });
+          } catch (e) {
+            const message = e instanceof Error ? e.message : "Gateway wake operation failed";
+            return result({ content: [{ type: "text", text: message }], isError: true });
+          }
+        }
         try {
           const data = await device.fetch(new Request("https://internal/run", { method: "POST", body: JSON.stringify({ tool: name, arguments: args }) }));
           const value = await data.json();
@@ -303,6 +336,31 @@ export class DeviceSession extends DurableObject<Env> {
       server.addEventListener("close", disconnected);
       server.addEventListener("error", disconnected);
       return new Response(null, { status: 101, webSocket: client });
+    }
+    if (path === "/gateway-status" && request.method === "GET") {
+      const registered = !!(await this.ctx.storage.get<string>("fcmRegistrationToken"));
+      return json({ deviceConnected: !!this.socket, wakeRegistered: registered });
+    }
+    if (path === "/gateway-token" && request.method === "GET") {
+      const token = await this.ctx.storage.get<string>("fcmRegistrationToken");
+      return token ? json({ token }) : json({ error: "Not registered" }, 404);
+    }
+    if (path === "/gateway-forget" && request.method === "POST") {
+      await this.ctx.storage.delete("fcmRegistrationToken");
+      return json({ wakeRegistered: false });
+    }
+    if (path === "/gateway-register" && request.method === "POST") {
+      if (!this.socket) return json({ error: "Device must first connect and enable FCM" }, 503);
+      const response = await this.fetch(new Request("https://internal/run", {
+        method: "POST", body: JSON.stringify({ tool: "wake_registration_token", arguments: {} })
+      }));
+      if (!response.ok) return json({ error: "Could not retrieve device registration" }, 503);
+      const payload = await response.json() as { token?: unknown };
+      if (typeof payload.token !== "string" || payload.token.length < 50 || payload.token.length > 4096) {
+        return json({ error: "FCM wake not yet registered in Android" }, 422);
+      }
+      await this.ctx.storage.put("fcmRegistrationToken", payload.token);
+      return json({ wakeRegistered: true });
     }
     if (path !== "/run" || request.method !== "POST") return new Response("Not found", { status: 404 });
     const { tool, arguments: args } = await request.json() as { tool: string; arguments: unknown };
