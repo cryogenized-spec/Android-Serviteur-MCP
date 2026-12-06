@@ -16,6 +16,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import org.json.JSONObject
+import org.json.JSONArray
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import javax.crypto.Mac
@@ -86,7 +87,7 @@ object WakeConfig {
         return status(context)
     }
     fun disable(context: Context): JSONObject {
-        check(prefs(context).edit().putBoolean("enabled",false).remove("last_nonce").remove("fcm_token").commit())
+        check(prefs(context).edit().putBoolean("enabled",false).remove("seen_nonces").remove("last_nonce").remove("fcm_token").commit())
         runCatching {
             FirebaseMessaging.getInstance().isAutoInitEnabled = false
             FirebaseMessaging.getInstance().deleteToken()
@@ -132,8 +133,20 @@ object WakeConfig {
         val provided = ByteArray(32) { i -> signature.substring(2*i,2*i+2).toInt(16).toByte() }
         if (!MessageDigest.isEqual(calculated,provided)) return
         val local = prefs(context)
-        if (local.getString("last_nonce",null) == nonce) return
-        check(local.edit().putString("last_nonce",nonce).commit())
+        synchronized(this) {
+            val now = System.currentTimeMillis()
+            val seen = runCatching { JSONArray(local.getString("seen_nonces","[]")) }.getOrDefault(JSONArray())
+            val retained = JSONArray()
+            for (i in 0 until seen.length()) {
+                val entry = seen.optJSONObject(i) ?: continue
+                val prior = entry.optString("nonce")
+                val whenMs = entry.optLong("timeMs")
+                if (prior == nonce && kotlin.math.abs(now - whenMs) < 240000L) return
+                if (now - whenMs in 0..240000L && retained.length() < 63) retained.put(entry)
+            }
+            retained.put(JSONObject().put("nonce",nonce).put("timeMs",now))
+            check(local.edit().putString("seen_nonces",retained.toString()).commit())
+        }
         if (SessionService.active) return
         // Android may deny background FGS starts, especially if FCM priority is downgraded.
         if (message.priority == RemoteMessage.PRIORITY_HIGH) {
@@ -160,6 +173,8 @@ class ServiteurApplication: Application() {
     override fun onCreate() {
         super.onCreate()
         WakeConfig.init(this)
+        // Avoid orphaned Play Services activity updates after an Android process restart.
+        ActivityHistory.stop(this)
     }
 }
 
