@@ -1,0 +1,207 @@
+package org.serviteur.android
+
+import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.StatFs
+import okhttp3.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/** Explicitly started, visible, read-only device session. No boot or silent restart. */
+class SessionService : Service() {
+    companion object {
+        const val ACTION_CONNECT = "org.serviteur.android.CONNECT"
+        const val ACTION_STOP = "org.serviteur.android.STOP"
+        const val CHANNEL = "serviteur_session"
+        private const val NOTIFICATION_ID = 101
+        @Volatile var sessionStatus = "Disconnected"
+            private set
+        @Volatile var active = false
+            private set
+    }
+    private val main = Handler(Looper.getMainLooper())
+    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .pingInterval(60, TimeUnit.SECONDS).build()
+    private val physicalSensors by lazy { PhysicalSensors(this) }
+    @Volatile private var socket: WebSocket? = null
+    private val notifications by lazy { getSystemService(NotificationManager::class.java) }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Android Serviteur session", NotificationManager.IMPORTANCE_LOW)
+            .apply { description = "Shows when the remote device session is active" })
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            finishSession("Disconnected")
+            return START_NOT_STICKY
+        }
+        if (intent?.action != ACTION_CONNECT) {
+            if (!active) stopSelf()
+            return START_NOT_STICKY
+        }
+        if (active) return START_NOT_STICKY
+        val pairing = Pairing(intent.getStringExtra("endpoint").orEmpty(), intent.getStringExtra("token").orEmpty())
+        active = true
+        sessionStatus = "Connecting…"
+        try {
+            startForeground(NOTIFICATION_ID, notification(sessionStatus))
+            require(pairing.valid())
+            val request = Request.Builder().url(pairing.endpoint).header("Authorization", "Bearer " + pairing.token).build()
+            socket = client.newWebSocket(request, object : WebSocketListener() {
+                override fun onOpen(ws: WebSocket, response: Response) {
+                    main.post {
+                        if (socket !== ws) { ws.cancel(); return@post }
+                        sessionStatus = "Connected · read-only session"
+                        notifications.notify(NOTIFICATION_ID, notification(sessionStatus))
+                    }
+                }
+                override fun onMessage(ws: WebSocket, text: String) {
+                    if (socket !== ws || !active) return
+                    val request = runCatching { JSONObject(text) }.getOrNull() ?: return
+                    val id = request.optString("id")
+                    if (id.isBlank()) return
+                    val reply = JSONObject().put("id", id)
+                    try {
+                        val data = when (request.getString("tool")) {
+                            "device_status" -> JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("androidVersion", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
+                            "battery_status" -> battery()
+                            "network_status" -> network()
+                            "storage_status" -> storage()
+                            "display_status" -> displayInfo()
+                            "memory_status" -> memory()
+                            "device_capabilities" -> capabilities()
+                            "sensors_list" -> physicalSensors.inventory()
+                            "sensors_snapshot" -> physicalSensors.snapshot()
+                            "orientation_get" -> physicalSensors.orientation()
+                            else -> throw IllegalArgumentException("Unsupported tool")
+                        }
+                        reply.put("result", data)
+                    } catch (_: Exception) {
+                        reply.put("error", "Tool execution failed or unsupported")
+                    }
+                    if (socket === ws && active) ws.send(reply.toString())
+                }
+                override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                    ws.close(1000, "Session ended")
+                }
+                override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                    main.post { if (socket === ws) finishSession("Disconnected by gateway") }
+                }
+                override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                    main.post {
+                        if (socket === ws) finishSession("Connection failed" + (response?.let { " (HTTP " + it.code + ")" } ?: ""))
+                    }
+                }
+            })
+        } catch (_: Exception) {
+            finishSession("Unable to start session; check connection settings")
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun notification(message: String): Notification {
+        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val stop = PendingIntent.getService(this, 2, Intent(this, SessionService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("Android Serviteur")
+            .setContentText(message)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .addAction(Notification.Action.Builder(null, "Disconnect", stop).build())
+            .build()
+    }
+
+    private fun finishSession(message: String) {
+        active = false
+        val old = socket
+        socket = null
+        old?.cancel()
+        sessionStatus = message
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        active = false
+        val old = socket
+        socket = null
+        old?.cancel()
+        if (sessionStatus.startsWith("Connected") || sessionStatus.startsWith("Connecting")) sessionStatus = "Disconnected"
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        client.dispatcher.executorService.shutdown()
+        client.connectionPool.evictAll()
+        super.onDestroy()
+    }
+
+    private fun network(): JSONObject {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        val transports = JSONArray()
+        if (caps != null) {
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transports.put("wifi")
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transports.put("cellular")
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) transports.put("ethernet")
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports.put("vpn")
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) transports.put("bluetooth")
+        }
+        return JSONObject().put("connected", caps != null).put("transports", transports)
+            .put("validated", caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false)
+            .put("metered", cm.isActiveNetworkMetered)
+    }
+    private fun storage(): JSONObject {
+        val fs = StatFs(Environment.getDataDirectory().absolutePath)
+        return JSONObject().put("totalBytes", fs.totalBytes).put("availableBytes", fs.availableBytes)
+    }
+    private fun displayInfo(): JSONObject {
+        val metrics = resources.displayMetrics
+        return JSONObject().put("widthPx", metrics.widthPixels).put("heightPx", metrics.heightPixels)
+            .put("densityDpi", metrics.densityDpi).put("orientation", resources.configuration.orientation)
+    }
+    private fun memory(): JSONObject {
+        val info = ActivityManager.MemoryInfo()
+        getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+        return JSONObject().put("totalBytes", info.totalMem).put("availableBytes", info.availMem).put("lowMemory", info.lowMemory)
+    }
+    private fun capabilities(): JSONObject {
+        val features = JSONArray()
+        packageManager.systemAvailableFeatures.mapNotNull { it.name }.sorted().forEach { features.put(it) }
+        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get"))
+        return JSONObject().put("sdk", Build.VERSION.SDK_INT).put("features", features).put("tools", names)
+            .put("sessionMode", "foreground_service").put("crossAppControl", false).put("embeddedBrowser", false)
+    }
+    private fun battery(): JSONObject {
+        val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val charging = b?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        return JSONObject()
+            .put("percent", if (level >= 0 && scale > 0) level * 100 / scale else JSONObject.NULL)
+            .put("charging", charging == BatteryManager.BATTERY_STATUS_CHARGING || charging == BatteryManager.BATTERY_STATUS_FULL)
+            .put("temperatureC", b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)?.div(10.0) ?: JSONObject.NULL)
+    }
+
+}
