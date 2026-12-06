@@ -136,3 +136,11 @@ test("FCM wake status and registration-token retrieval have closed argument sche
   assert.equal(validateArgs("wake_registration_token",{}),true);
   assert.equal(validateArgs("wake_registration_token",{enabled:true}),false);
 });
+
+test("tab operations enforce nonnegative tab indices", () => {
+  for(const name of ["browser_tabs_list","browser_tab_new"]) assert.equal(validateArgs(name,{}),true);
+  assert.equal(validateArgs("browser_tab_select",{index:0}),true);
+  assert.equal(validateArgs("browser_tab_close",{index:4}),true);
+  assert.equal(validateArgs("browser_tab_close",{index:-1}),false);
+  assert.equal(validateArgs("browser_tab_select",{index:1.5}),false);
+});
