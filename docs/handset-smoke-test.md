@@ -35,3 +35,24 @@ Use a disposable test endpoint and test files, not production credentials or sen
 - Actual versus expected result, timestamps and redacted errors.
 - No tokens, account identifiers, personal files, coordinates or private screen contents in public issues.
 - Mark each case passed, failed, unsupported or not run. Keep build validation separate from runtime validation.
+
+## Phase 15 high-capability tests
+
+These require the physical Redmi 15 4G, a private test Firebase Android project (for push), a local user approving Android UI permissions and an authenticated development MCP gateway. A passing CI job does **not** substitute for them.
+
+| Integration | Actions and acceptance criteria |
+|---|---|
+| GeckoView tabs | Open two tabs, independently navigate, switch back, close a hidden tab and then the current tab; verify independent titles, history, visible page port and no crash |
+| GeckoView uploads | Select a small benign file through a site's file input and Android ACTION_OPEN_DOCUMENT; verify selected file reaches the page, then cancel an upload |
+| GeckoView downloads | Download a public HTTPS test attachment; confirm Android DownloadManager notification. Test an authenticated attachment separately and mark unsupported if cookies cannot transfer |
+| Native interoperability | Share selected document and text, open via compatible app, create an SMS or email draft and open a map; ensure the app chooser appears and nothing is sent automatically |
+| MediaProjection | Deny then approve the OS screen-capture prompt, confirm ongoing Stop notification and image response, revoke using Android's screen sharing control, lock screen and verify no screenshot leaks |
+| Accessibility | Leave local control off and verify rejection. Turn it on locally, enable Android Accessibility in Settings, inspect a non-sensitive test app, click and fill non-password control, change window and verify old IDs are invalid |
+| Accessibility secrets | Open a login test page with password field. Verify password text and editable field values are not returned, and fill refuses password fields |
+| Activity classification | Deny/grant ACTIVITY_RECOGNITION, start recognition from the phone, record a short walk and stationary segment; query values with timestamps and confidence. Stop and verify no further new observations |
+| History | Query/summary local data, confirm no positions or app usage are stored, clear it, and verify it stays cleared after app relaunch |
+| FCM | Import matching client JSON, enable with saved encrypted pairing, acquire FCM token, send signed high-priority test push. Verify reconnect or user-tappable fallback, reject bad HMAC/old timestamp/replayed nonce, and disable |
+| HyperOS | Switch Wi-Fi/mobile data, use battery saver, lock device, test service reconnection and push delivery; record OS exemptions/configuration explicitly rather than assuming |
+| Security cleanup | Disconnect during sharing, while an activity subscription is running, and during file transfer. Verify screen capture stops, access references expire, and no hidden background recorder restarts |
+
+Important: High-priority FCM delivery may be downgraded. MediaProjection consent cannot be silently replayed. Accessibility must be enabled in Android Settings and activated locally. A limited/missing accessibility tree is an Android/app restriction, not proof of a Serviteur connection failure.
