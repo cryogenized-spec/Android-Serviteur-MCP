@@ -121,9 +121,111 @@ const tools = [
     "annotations": {
       "readOnlyHint": true
     }
+  },
+  {
+    "name": "browser_status",
+    "description": "Read visible Serviteur browser page URL (without query or fragment), title, loading status and navigation availability.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "browser_navigate",
+    "description": "Navigate the user-opened Serviteur browser to an HTTPS URL; returns acceptance, not page-load completion.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "format": "uri"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "browser_back",
+    "description": "Go back one page in the visible Serviteur browser.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "browser_forward",
+    "description": "Go forward one page in the visible Serviteur browser.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "browser_reload",
+    "description": "Reload the visible Serviteur browser page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "browser_stop",
+    "description": "Stop loading the visible Serviteur browser page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
   }
 ];
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+function validateArgs(tool: string, args: unknown): args is Record<string, unknown> {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+  const a = args as Record<string, unknown>;
+  if (tool !== "browser_navigate") return Object.keys(a).length === 0;
+  if (Object.keys(a).length !== 1 || typeof a.url !== "string" || a.url.length > 8192) return false;
+  try { const url = new URL(a.url); return url.protocol === "https:" && !!url.hostname && !url.username && !url.password; }
+  catch { return false; }
+}
 function allowed(request: Request, secret: string | undefined) {
   return !!secret && secret.length >= 32 && request.headers.get("Authorization") === "Bearer " + secret;
 }
@@ -154,10 +256,10 @@ export default {
       case "tools/call": {
         const name = body.params?.name;
         if (!tools.some(t => t.name === name)) return error(-32602, "Unknown tool");
-        const args = body.params?.arguments;
-        if (args !== undefined && (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length)) return error(-32602, "This tool takes no arguments");
+        const args = body.params?.arguments === undefined ? {} : body.params.arguments;
+        if (!validateArgs(name, args)) return error(-32602, "Invalid tool arguments");
         try {
-          const data = await device.fetch(new Request("https://internal/run", { method: "POST", body: JSON.stringify({ tool: name }) }));
+          const data = await device.fetch(new Request("https://internal/run", { method: "POST", body: JSON.stringify({ tool: name, arguments: args }) }));
           const value = await data.json();
           return result({ content: [{ type: "text", text: JSON.stringify(value) }], isError: !data.ok });
         } catch { return result({ content: [{ type: "text", text: "Device unavailable" }], isError: true }); }
@@ -201,15 +303,16 @@ export class DeviceSession extends DurableObject<Env> {
       return new Response(null, { status: 101, webSocket: client });
     }
     if (path !== "/run" || request.method !== "POST") return new Response("Not found", { status: 404 });
-    const { tool } = await request.json() as { tool: string };
+    const { tool, arguments: args } = await request.json() as { tool: string; arguments: unknown };
     if (!tools.some(t => t.name === tool)) return json({ error: "Unknown tool" }, 400);
+    if (!validateArgs(tool, args)) return json({ error: "Invalid arguments" }, 400);
     const ws = this.socket;
     if (!ws) return json({ error: "Device is offline; open Android Serviteur and connect." }, 503);
     return new Promise<Response>(resolve => {
       const id = crypto.randomUUID();
       const timer = setTimeout(() => { this.pending.delete(id); resolve(json({ error: "Device response timeout" }, 504)); }, 8000);
       this.pending.set(id, { resolve, timer });
-      try { ws.send(JSON.stringify({ id, tool })); }
+      try { ws.send(JSON.stringify({ id, tool, arguments: args })); }
       catch { clearTimeout(timer); this.pending.delete(id); resolve(json({ error: "Device unavailable" }, 503)); }
     });
   }
