@@ -1017,5 +1017,33 @@ export const nativeTools = [
       "destructiveHint": true,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "screen_share_status",
+    "description": "Report whether Android's explicitly user-consented MediaProjection screen-sharing session is active.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "screen_share_snapshot",
+    "description": "Capture a JPEG of the current Android display only during an active locally approved MediaProjection session. Android secure surfaces remain protected.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
   }
 ];
