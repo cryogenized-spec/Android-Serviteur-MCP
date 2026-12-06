@@ -5,12 +5,12 @@ The MCP gateway is client-independent. Each tool must have a stable name, precis
 | Module | Proposed capabilities | State |
 |---|---|---|
 | Device | Model, battery, network, storage, display, memory, feature discovery | Phase 2 build passed; hardware validation pending |
-| App navigation | User-authorized app opening, Android intents, share targets | Planned |
+| App navigation | Launcher-visible app discovery and launch, native settings panels | Phase 5 implemented; build and handset testing pending |
 | Browser | Visible independent GeckoView session, status, navigate, back, forward, reload, stop; tabs, DOM and screenshot later | Phase 4 source implemented; build and handset validation pending |
 | Cross-app interaction | User-initiated visible sessions, supported accessibility UI semantics and OS-mediated capture; honor protected windows, password fields and device lock | Planned; permission and platform compatibility review required |
-| Files | Storage Access Framework grants, app-owned files, metadata and transfers | Planned |
-| Notifications | User-enabled Android notification access, scoped app integration | Planned |
-| Settings | Read permitted settings, open native settings panels; supported changes through Android APIs | Planned |
+| Files | User-selected document metadata and bounded UTF-8 text reading through system picker | Phase 5 implemented; directory and binary transfer not implemented |
+| Notifications | Serviteur notification status and local message posting | Phase 5 implemented; other-app notification content not exposed |
+| Settings | Audio state, screen state, battery saver, thermal diagnostics, native settings panels and haptics | Phase 5 implemented |
 | Sensors | Hardware inventory, one-shot motion/environment readings, pitch/roll/magnetic heading and gravity-based level | Phase 2 build passed; hardware validation pending; location and background history planned |
 | Transport | Authenticated device registration, foreground session lifecycle, FCM notification wake-up, secure credential storage | User-started foreground service and optional encrypted pairing implemented in Phase 3 source; runtime validation pending; FCM and registration planned |
 | MCP interoperability | Protocol negotiation, schema validation, structured errors, OAuth registration and client testing | Bearer-token HTTP with validated browser URL argument and end-to-end argument forwarding; OAuth and client testing planned |
@@ -23,6 +23,10 @@ Use the on-device capability report to distinguish implemented tools from hardwa
 
 ## Physical intelligence and personal context
 
-The initial sensor tools are `sensors_list`, `sensors_snapshot`, and `orientation_get`. Samples are acquired on demand during a manually connected foreground session and released after a short observation window. Missing sensors and timeouts are reported; Android natural device axes and sample age are included. Magnetic heading is not true north, device orientation is not gaze, and accelerometer-only level estimates require a stationary device. This version collects no location or background history and stores no sensor samples on the device or gateway intentionally.
+The initial sensor tools are `sensors_list`, `sensors_snapshot`, and `orientation_get`. Samples are acquired on demand during a manually connected foreground session and released after a short observation window. Missing sensors and timeouts are reported; Android natural device axes and sample age are included. Magnetic heading is not true north, device orientation is not gaze, and accelerometer-only level estimates require a stationary device. Phase 5 adds a foreground-only cached location reading after Android permission has been granted. Cached fixes include age and accuracy; no fix is fabricated. No background history or continuous tracking is implemented. Sensor samples are not intentionally stored on the device or gateway.
 
 Future phases: local time-window features and activity transitions; opt-in location observations with Android permissions; locally stored, inspectable routines with provenance, confidence and correction/export/deletion; user-controlled companion check-ins; resource accounting. Do not treat missing readings or unusual routines as evidence of distress. The intended beneficiary is the device owner, not advertising or third-party profiling. Persistent collection and companion event delivery require separate lifecycle and interoperability testing.
+
+## Native tool contracts (Phase 5)
+
+The gateway advertises 31 implemented tool names, with 15 added in Phase 5. Native Android permissions, foreground activity restrictions and the system document picker govern access. A selected document is scoped to the running session, and its reference is cleared at disconnect. Camera inventory contains hardware characteristics, not images. Location is a cached fix, not active GNSS acquisition. Notification tools act only on Serviteur's own notification channel. Launch requests identify installed launcher-visible apps, not arbitrary components or shell commands. Opening a settings panel is not equivalent to changing protected settings. Other-app content and arbitrary screen control are not implemented; app-specific integrations and user-approved screen sharing need separate design and testing.
