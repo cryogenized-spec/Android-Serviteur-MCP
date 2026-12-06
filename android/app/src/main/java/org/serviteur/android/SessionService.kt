@@ -21,6 +21,7 @@ import okhttp3.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.FutureTask
 
 /** Explicitly started, visible, read-only device session. No boot or silent restart. */
 class SessionService : Service() {
@@ -70,7 +71,7 @@ class SessionService : Service() {
                 override fun onOpen(ws: WebSocket, response: Response) {
                     main.post {
                         if (socket !== ws) { ws.cancel(); return@post }
-                        sessionStatus = "Connected · read-only session"
+                        sessionStatus = "Connected · device and browser session"
                         notifications.notify(NOTIFICATION_ID, notification(sessionStatus))
                     }
                 }
@@ -81,7 +82,10 @@ class SessionService : Service() {
                     if (id.isBlank()) return
                     val reply = JSONObject().put("id", id)
                     try {
-                        val data = when (request.getString("tool")) {
+                        val tool = request.getString("tool")
+                        val args = request.optJSONObject("arguments") ?: JSONObject()
+                        require(tool == "browser_navigate" || args.length() == 0)
+                        val data = when (tool) {
                             "device_status" -> JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("androidVersion", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
                             "battery_status" -> battery()
                             "network_status" -> network()
@@ -92,11 +96,19 @@ class SessionService : Service() {
                             "sensors_list" -> physicalSensors.inventory()
                             "sensors_snapshot" -> physicalSensors.snapshot()
                             "orientation_get" -> physicalSensors.orientation()
+                            "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop" -> {
+                                val task = FutureTask<JSONObject> {
+                                    check(active && socket === ws)
+                                    BrowserActivity.execute(tool, args)
+                                }
+                                check(main.post(task))
+                                try { task.get(3, TimeUnit.SECONDS) } finally { task.cancel(false) }
+                            }
                             else -> throw IllegalArgumentException("Unsupported tool")
                         }
                         reply.put("result", data)
                     } catch (_: Exception) {
-                        reply.put("error", "Tool execution failed or unsupported")
+                        reply.put("error", "Tool unavailable or execution failed; browser tools require the visible Serviteur browser")
                     }
                     if (socket === ws && active) ws.send(reply.toString())
                 }
@@ -189,9 +201,9 @@ class SessionService : Service() {
     private fun capabilities(): JSONObject {
         val features = JSONArray()
         packageManager.systemAvailableFeatures.mapNotNull { it.name }.sorted().forEach { features.put(it) }
-        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get"))
+        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get", "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop"))
         return JSONObject().put("sdk", Build.VERSION.SDK_INT).put("features", features).put("tools", names)
-            .put("sessionMode", "foreground_service").put("crossAppControl", false).put("embeddedBrowser", false)
+            .put("sessionMode", "foreground_service").put("crossAppControl", false).put("embeddedBrowser", true)
     }
     private fun battery(): JSONObject {
         val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
