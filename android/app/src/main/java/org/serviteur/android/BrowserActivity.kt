@@ -1,0 +1,145 @@
+package org.serviteur.android
+
+import android.app.Activity
+import android.os.Bundle
+import android.text.InputType
+import android.widget.*
+import org.json.JSONObject
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoView
+import java.net.URI
+
+/** One user-opened GeckoView browser. Remote requests operate only while it is visible. */
+class BrowserActivity : Activity() {
+    companion object {
+        private var runtime: GeckoRuntime? = null
+        // Accessed exclusively on Android's main thread.
+        private var visibleBrowser: BrowserActivity? = null
+        fun execute(tool: String, args: JSONObject): JSONObject {
+            val browser = visibleBrowser ?: error("Open the Serviteur browser on the phone first")
+            check(SessionService.active) { "No active Serviteur session" }
+            return browser.executeVisible(tool, args)
+        }
+        private fun validUrl(url: String): Boolean = runCatching {
+            val parsed = URI(url)
+            parsed.scheme.equals("https", true) && !parsed.host.isNullOrBlank() &&
+                parsed.rawUserInfo == null
+        }.getOrDefault(false)
+        private fun displayUrl(url: String?): String? = runCatching {
+            val parsed = URI(url ?: return null)
+            URI(parsed.scheme, null, parsed.host, parsed.port, parsed.path, null, null).toASCIIString()
+        }.getOrNull()
+    }
+    private val session = GeckoSession()
+    private lateinit var view: GeckoView
+    private lateinit var address: EditText
+    private lateinit var status: TextView
+    private var location: String? = null
+    private var title = ""
+    private var loading = false
+    private var lastLoadSuccess: Boolean? = null
+    private var canBack = false
+    private var canForward = false
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        address = EditText(this).apply {
+            hint = "https://example.org"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            isSingleLine = true
+            isSaveEnabled = false
+        }
+        status = TextView(this).apply { text = "Serviteur browser · independent profile" }
+        controls.addView(address, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        controls.addView(Button(this).apply { text = "Go"; setOnClickListener {
+            val url = address.text.toString().trim()
+            if (validUrl(url)) navigate(url) else status.text = "Enter a valid HTTPS address"
+        } })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(Button(this).apply { text = "Back"; setOnClickListener { if (canBack) session.goBack() } })
+        actions.addView(Button(this).apply { text = "Forward"; setOnClickListener { if (canForward) session.goForward() } })
+        actions.addView(Button(this).apply { text = "Reload"; setOnClickListener { session.reload() } })
+        actions.addView(Button(this).apply { text = "Close"; setOnClickListener { finish() } })
+        panel.addView(controls)
+        panel.addView(actions)
+        panel.addView(status)
+        view = GeckoView(this)
+        panel.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(panel)
+        session.setContentDelegate(object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(session: GeckoSession, newTitle: String?) {
+                title = newTitle.orEmpty()
+            }
+        })
+        session.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { canBack = canGoBack }
+            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { canForward = canGoForward }
+            override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny> {
+                return GeckoResult.fromValue(if (validUrl(request.uri) || request.uri == "about:blank") AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+            }
+            override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
+                location = url
+                if (!address.hasFocus()) address.setText(url.orEmpty())
+            }
+        })
+        session.setProgressDelegate(object : GeckoSession.ProgressDelegate {
+            override fun onPageStart(session: GeckoSession, url: String) {
+                loading = true
+                lastLoadSuccess = null
+                title = ""
+                status.text = "Loading…"
+            }
+            override fun onPageStop(session: GeckoSession, success: Boolean) {
+                loading = false
+                lastLoadSuccess = success
+                status.text = if (success) "Page loaded" else "Page load failed"
+            }
+        })
+        val engine = runtime ?: GeckoRuntime.create(applicationContext).also { runtime = it }
+        session.open(engine)
+        view.setSession(session)
+        session.loadUri("about:blank")
+    }
+    private fun navigate(url: String) {
+        require(validUrl(url)) { "Only HTTPS browser navigation is supported" }
+        loading = true
+        lastLoadSuccess = null
+        session.loadUri(url)
+    }
+    private fun snapshot(): JSONObject = JSONObject()
+        .put("url", displayUrl(location) ?: JSONObject.NULL)
+        .put("title", title).put("loading", loading)
+        .put("lastLoadSuccess", lastLoadSuccess ?: JSONObject.NULL)
+        .put("canGoBack", canBack).put("canGoForward", canForward)
+        .put("visible", true).put("urlQueryAndFragmentOmitted", true)
+    private fun executeVisible(tool: String, args: JSONObject): JSONObject {
+        if (tool == "browser_navigate") {
+            require(args.length() == 1 && args.opt("url") is String)
+            navigate(args.getString("url"))
+            return JSONObject().put("accepted", true).put("completion", "Use browser_status to check page load")
+        }
+        require(args.length() == 0)
+        when (tool) {
+            "browser_status" -> return snapshot()
+            "browser_back" -> { check(canBack) { "No previous page" }; session.goBack() }
+            "browser_forward" -> { check(canForward) { "No next page" }; session.goForward() }
+            "browser_reload" -> session.reload()
+            "browser_stop" -> session.stop()
+            else -> error("Unknown browser tool")
+        }
+        return JSONObject().put("accepted", true).put("completion", "Use browser_status to check page load")
+    }
+    override fun onResume() { super.onResume(); visibleBrowser = this }
+    override fun onPause() { if (visibleBrowser === this) visibleBrowser = null; super.onPause() }
+    override fun onDestroy() {
+        if (visibleBrowser === this) visibleBrowser = null
+        if (::view.isInitialized) view.releaseSession()
+        if (session.isOpen) session.close()
+        super.onDestroy()
+    }
+}
