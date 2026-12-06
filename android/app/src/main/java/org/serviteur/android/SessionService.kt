@@ -40,6 +40,7 @@ class SessionService : Service() {
         .pingInterval(60, TimeUnit.SECONDS).build()
     private val physicalSensors by lazy { PhysicalSensors(this) }
     private val nativeTools by lazy { NativeTools(this) }
+    private val vaultTools by lazy { VaultTools(this) }
     @Volatile private var socket: WebSocket? = null
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
@@ -85,7 +86,7 @@ class SessionService : Service() {
                     try {
                         val tool = request.getString("tool")
                         val args = request.optJSONObject("arguments") ?: JSONObject()
-                        require(tool == "browser_navigate" || tool in NativeTools.names || args.length() == 0)
+                        require(tool == "browser_navigate" || tool in NativeTools.names || tool in VaultTools.names || args.length() == 0)
                         val data = when (tool) {
                             "device_status" -> JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("androidVersion", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
                             "battery_status" -> battery()
@@ -105,6 +106,7 @@ class SessionService : Service() {
                                 check(main.post(task))
                                 try { task.get(3, TimeUnit.SECONDS) } finally { task.cancel(false) }
                             }
+                            in VaultTools.names -> vaultTools.execute(tool, args)
                             in NativeTools.names -> {
                                 if (tool in listOf("app_open", "apps_list", "settings_open", "haptic_feedback", "location_get")) {
                                     val task = FutureTask<JSONObject> {
@@ -161,6 +163,8 @@ class SessionService : Service() {
     private fun finishSession(message: String) {
         active = false
         NativeTools.selectedDocument = null
+        VaultTools.tree = null
+        VaultTools.writable = false
         val old = socket
         socket = null
         old?.cancel()
@@ -213,7 +217,7 @@ class SessionService : Service() {
     private fun capabilities(): JSONObject {
         val features = JSONArray()
         packageManager.systemAvailableFeatures.mapNotNull { it.name }.sorted().forEach { features.put(it) }
-        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get", "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop") + NativeTools.names)
+        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get", "browser_status", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop") + NativeTools.names + VaultTools.names)
         return JSONObject().put("sdk", Build.VERSION.SDK_INT).put("features", features).put("tools", names)
             .put("sessionMode", "foreground_service").put("crossAppControl", false).put("embeddedBrowser", true).put("nativeAppLaunch", true).put("selectedDocumentAccess", true)
     }
