@@ -19,6 +19,7 @@ import org.json.JSONObject
 
 class MainActivity : Activity() {
     private val client = OkHttpClient()
+    private val physicalSensors by lazy { PhysicalSensors(this) }
     @Volatile private var socket: WebSocket? = null
     private lateinit var status: TextView
     override fun onCreate(state: Bundle?) {
@@ -69,9 +70,12 @@ class MainActivity : Activity() {
                             "display_status" -> displayInfo()
                             "memory_status" -> memory()
                             "device_capabilities" -> capabilities()
+                            "sensors_list" -> physicalSensors.inventory()
+                            "sensors_snapshot" -> physicalSensors.snapshot()
+                            "orientation_get" -> physicalSensors.orientation()
                             else -> throw IllegalArgumentException("Unsupported tool")
                         }
-                        ws.send(JSONObject().put("id", id).put("result", data).toString())
+                        if (socket === ws) ws.send(JSONObject().put("id", id).put("result", data).toString())
                     } catch (_: Exception) {
                         val id = runCatching { JSONObject(text).getString("id") }.getOrNull()
                         if (id != null) ws.send(JSONObject().put("id", id).put("error", "Tool execution failed or unsupported").toString())
@@ -118,7 +122,7 @@ class MainActivity : Activity() {
     private fun capabilities(): JSONObject {
         val features = JSONArray()
         packageManager.systemAvailableFeatures.mapNotNull { it.name }.sorted().forEach { features.put(it) }
-        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities"))
+        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities", "sensors_list", "sensors_snapshot", "orientation_get"))
         return JSONObject().put("sdk", Build.VERSION.SDK_INT).put("features", features).put("tools", names)
             .put("sessionMode", "foreground_activity").put("crossAppControl", false).put("embeddedBrowser", false)
     }
