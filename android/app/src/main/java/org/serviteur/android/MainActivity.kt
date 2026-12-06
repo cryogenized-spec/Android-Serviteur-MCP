@@ -23,6 +23,7 @@ class MainActivity : Activity() {
         private const val SELECT_VAULT = 104
         private const val SAVE_INCOMING = 105
         private const val ACTIVITY_PERMISSION = 106
+        private const val SCREEN_SHARE_REQUEST = 107
     }
     private var pendingExportId: String? = null
     private lateinit var endpoint: EditText
@@ -40,6 +41,7 @@ class MainActivity : Activity() {
             val locationState = FreshLocation.status().optString("state", "idle")
             status.text = SessionService.sessionStatus + if (locationState == "idle") "" else "\nLocation: " + locationState.replace('_', ' ')
             status.append("\nActivity history: " + ActivityHistory.status().optString("state"))
+            status.append("\nScreen sharing: " + ScreenCaptureService.status().optString("state"))
             val active = SessionService.active
             connectButton.isEnabled = !active
             disconnectButton.isEnabled = active
@@ -111,6 +113,20 @@ class MainActivity : Activity() {
         panel.addView(Button(this).apply {
             text = "Stop local activity history"
             setOnClickListener { notice.text = ActivityHistory.stop(applicationContext).optString("state") }
+        })
+        panel.addView(Button(this).apply {
+            text = "Start Android screen sharing"
+            setOnClickListener {
+                if (!SessionService.active) { notice.text = "Connect first"; return@setOnClickListener }
+                try {
+                    val projection = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                    startActivityForResult(projection.createScreenCaptureIntent(),SCREEN_SHARE_REQUEST)
+                } catch (_: Exception) { notice.text = "Android screen-sharing consent unavailable" }
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Stop Android screen sharing"
+            setOnClickListener { ScreenCaptureService.stop(applicationContext); notice.text = "Stopping screen sharing" }
         })
         panel.addView(Button(this).apply { text = "Open bubble level"; setOnClickListener { startActivity(Intent(this@MainActivity, LevelActivity::class.java)) } })
         panel.addView(Button(this).apply { text = "Open Serviteur browser"; setOnClickListener { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) } })
@@ -259,6 +275,19 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SCREEN_SHARE_REQUEST) {
+            if (resultCode != RESULT_OK || data == null || !SessionService.active) {
+                notice.text = "Screen sharing not started"; return
+            }
+            try {
+                startForegroundService(Intent(this,ScreenCaptureService::class.java)
+                    .setAction(ScreenCaptureService.ACTION_START)
+                    .putExtra(ScreenCaptureService.EXTRA_RESULT_CODE,resultCode)
+                    .putExtra(ScreenCaptureService.EXTRA_RESULT_DATA,data))
+                notice.text = "Starting Android-approved screen sharing; use Stop to end it"
+            } catch (_: Exception) { notice.text = "Unable to start screen sharing foreground service" }
+            return
+        }
         if (requestCode == SAVE_INCOMING) {
             val id = pendingExportId
             pendingExportId = null
