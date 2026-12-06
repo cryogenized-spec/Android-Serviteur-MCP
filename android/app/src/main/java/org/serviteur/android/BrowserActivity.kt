@@ -66,6 +66,7 @@ class BrowserActivity : Activity() {
                     .put("width", scaled.width).put("height", scaled.height)
             } finally { if (scaled !== bitmap) scaled.recycle(); bitmap.recycle() }
         }
+        fun endPageSharing() { visibleBrowser?.revokePage() }
         fun pageCommand(tool: String, args: JSONObject): JSONObject {
             val result = CompletableFuture<JSONObject>()
             val handler = Handler(Looper.getMainLooper())
