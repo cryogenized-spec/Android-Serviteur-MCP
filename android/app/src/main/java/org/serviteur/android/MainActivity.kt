@@ -1,6 +1,12 @@
 package org.serviteur.android
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Environment
+import android.os.StatFs
+import org.json.JSONArray
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
@@ -58,10 +64,18 @@ class MainActivity : Activity() {
                         val data = when (req.getString("tool")) {
                             "device_status" -> JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("androidVersion", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
                             "battery_status" -> battery()
+                            "network_status" -> network()
+                            "storage_status" -> storage()
+                            "display_status" -> displayInfo()
+                            "memory_status" -> memory()
+                            "device_capabilities" -> capabilities()
                             else -> throw IllegalArgumentException("Unsupported tool")
                         }
                         ws.send(JSONObject().put("id", id).put("result", data).toString())
-                    } catch (_: Exception) { /* Invalid or unsupported requests are not executed. */ }
+                    } catch (_: Exception) {
+                        val id = runCatching { JSONObject(text).getString("id") }.getOrNull()
+                        if (id != null) ws.send(JSONObject().put("id", id).put("error", "Tool execution failed or unsupported").toString())
+                    }
                 }
                 override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                     if (socket === ws) { socket = null; display("Connection failed" + (response?.let { " (HTTP " + it.code + ")" } ?: "")) }
@@ -71,6 +85,42 @@ class MainActivity : Activity() {
                 }
             })
         } catch (_: Exception) { display("Invalid connection settings") }
+    }
+    private fun network(): JSONObject {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        val transports = JSONArray()
+        if (caps != null) {
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transports.put("wifi")
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transports.put("cellular")
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) transports.put("ethernet")
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports.put("vpn")
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) transports.put("bluetooth")
+        }
+        return JSONObject().put("connected", caps != null).put("transports", transports)
+            .put("validated", caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false)
+            .put("metered", cm.isActiveNetworkMetered)
+    }
+    private fun storage(): JSONObject {
+        val fs = StatFs(Environment.getDataDirectory().absolutePath)
+        return JSONObject().put("totalBytes", fs.totalBytes).put("availableBytes", fs.availableBytes)
+    }
+    private fun displayInfo(): JSONObject {
+        val metrics = resources.displayMetrics
+        return JSONObject().put("widthPx", metrics.widthPixels).put("heightPx", metrics.heightPixels)
+            .put("densityDpi", metrics.densityDpi).put("orientation", resources.configuration.orientation)
+    }
+    private fun memory(): JSONObject {
+        val info = ActivityManager.MemoryInfo()
+        getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+        return JSONObject().put("totalBytes", info.totalMem).put("availableBytes", info.availMem).put("lowMemory", info.lowMemory)
+    }
+    private fun capabilities(): JSONObject {
+        val features = JSONArray()
+        packageManager.systemAvailableFeatures.mapNotNull { it.name }.sorted().forEach { features.put(it) }
+        val names = JSONArray(listOf("device_status", "battery_status", "network_status", "storage_status", "display_status", "memory_status", "device_capabilities"))
+        return JSONObject().put("sdk", Build.VERSION.SDK_INT).put("features", features).put("tools", names)
+            .put("sessionMode", "foreground_activity").put("crossAppControl", false).put("embeddedBrowser", false)
     }
     private fun battery(): JSONObject {
         val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))

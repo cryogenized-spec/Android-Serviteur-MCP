@@ -12,3 +12,6 @@ Native Kotlin Android companion + Cloudflare MCP gateway. Phase 1 is a user-star
 
 ## Scope
 Phase 1: manual session, device model/Android version and battery information only. No root, polling, background service, browser automation or sensitive identifiers. Later milestones: secure pairing/credential storage, FCM user-visible wake flow, GeckoView browser integration, ChatGPT OAuth integration and end-to-end testing.
+
+## Capability expansion
+The initial seven tools are device_status, battery_status, network_status, storage_status, display_status, memory_status and device_capabilities. See docs/capabilities.md for the extension architecture and permission boundaries.

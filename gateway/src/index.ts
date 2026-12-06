@@ -2,8 +2,90 @@ import { DurableObject } from "cloudflare:workers";
 
 interface Env { DEVICE: DurableObjectNamespace<DeviceSession>; DEVICE_TOKEN: string; MCP_TOKEN: string }
 const tools = [
-  { name: "device_status", description: "Read model and Android version of the connected device.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true } },
-  { name: "battery_status", description: "Read battery percentage, charging state and temperature.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true } },
+  {
+    "name": "device_status",
+    "description": "Read model and Android version of the connected device.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "battery_status",
+    "description": "Read battery percentage, charging state and temperature.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "network_status",
+    "description": "Read active network transport, validation and metered status. Does not read traffic or credentials.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "storage_status",
+    "description": "Read total and available bytes on the internal data volume.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "display_status",
+    "description": "Read display dimensions, density and orientation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "memory_status",
+    "description": "Read total and available system memory, and low-memory state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "device_capabilities",
+    "description": "Discover Android API level and available hardware features, plus implemented session tools.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  }
 ];
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 function allowed(request: Request, secret: string | undefined) {
@@ -36,6 +118,8 @@ export default {
       case "tools/call": {
         const name = body.params?.name;
         if (!tools.some(t => t.name === name)) return error(-32602, "Unknown tool");
+        const args = body.params?.arguments;
+        if (args !== undefined && (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length)) return error(-32602, "This tool takes no arguments");
         try {
           const data = await device.fetch(new Request("https://internal/run", { method: "POST", body: JSON.stringify({ tool: name }) }));
           const value = await data.json();
@@ -64,10 +148,10 @@ export class DeviceSession extends DurableObject<Env> {
         try {
           const message = JSON.parse(event.data);
           const pending = this.pending.get(message.id);
-          if (!pending || !message.result || typeof message.result !== "object") return;
+          if (!pending || (!message.error && (!message.result || typeof message.result !== "object"))) return;
           clearTimeout(pending.timer);
           this.pending.delete(message.id);
-          pending.resolve(json(message.result));
+          pending.resolve(message.error ? json({ error: String(message.error) }, 422) : json(message.result));
         } catch { /* Ignore invalid replies. */ }
       });
       const disconnected = () => {
