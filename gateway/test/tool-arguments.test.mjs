@@ -51,3 +51,10 @@ test("vault tools confine requests to ordinary relative Markdown paths", () => {
   assert.equal(validateArgs("vault_update", {path:"note.md",text:"new",expectedSha256:"bad"}), false);
   assert.equal(validateArgs("vault_create", {path:"note.md",text:"é".repeat(32769)}), false);
 });
+
+test("selected document chunks enforce integer offsets and bounded sizes", () => {
+  assert.equal(validateArgs("files_selected_read_chunk", {offset:0,length:65536}), true);
+  for (const args of [{offset:-1,length:1},{offset:0,length:65537},{offset:0.5,length:1},{offset:0,length:0},{offset:1073741825,length:1},{offset:0,length:1,path:"/sdcard"}]) {
+    assert.equal(validateArgs("files_selected_read_chunk", args), false);
+  }
+});
