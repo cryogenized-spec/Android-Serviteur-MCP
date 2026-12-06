@@ -49,7 +49,14 @@ class PhysicalSensors(context: Context) {
             }
             sensors.put(entry)
         }
-        return JSONObject().put("sensors", sensors)
+        val discovered = JSONArray(manager.getSensorList(Sensor.TYPE_ALL).map { sensor ->
+            JSONObject().put("name", sensor.name).put("vendor", sensor.vendor)
+                .put("type", sensor.type).put("stringType", sensor.stringType)
+                .put("reportingMode", sensor.reportingMode).put("wakeUp", sensor.isWakeUpSensor)
+                .put("powerMa", if (sensor.power.isFinite()) sensor.power.toDouble() else JSONObject.NULL)
+                .put("minDelayUs", sensor.minDelay)
+        })
+        return JSONObject().put("sensors", sensors).put("allDiscoveredSensors", discovered)
             .put("coordinateFrame", "Android natural device orientation: +X right, +Y top, +Z out of screen")
     }
 
