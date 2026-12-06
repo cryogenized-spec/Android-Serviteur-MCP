@@ -1,6 +1,12 @@
 package org.serviteur.android
 
 import android.app.Activity
+import android.app.DownloadManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.webkit.URLUtil
+import org.mozilla.geckoview.WebResponse
 import android.os.Bundle
 import android.text.InputType
 import android.widget.*
@@ -149,6 +155,8 @@ class BrowserActivity : Activity() {
         )
     }
     private val session = GeckoSession()
+    private var pendingUpload: Pair<GeckoSession.PromptDelegate.FilePrompt, GeckoResult<GeckoSession.PromptDelegate.PromptResponse>>? = null
+    private val FILE_PICKER = 601
     private lateinit var view: GeckoView
     private lateinit var address: EditText
     private lateinit var status: TextView
@@ -202,6 +210,50 @@ class BrowserActivity : Activity() {
         session.setContentDelegate(object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, newTitle: String?) {
                 title = newTitle.orEmpty()
+            }
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                if (!hasWindowFocus() || !validUrl(response.uri)) {
+                    status.text = "Download URL unavailable or browser not visible"
+                    return
+                }
+                try {
+                    val url = response.uri
+                    val name = URLUtil.guessFileName(url,null,null)
+                        .replace(Regex("[^A-Za-z0-9._-]"),"_").take(180).ifBlank { "download" }
+                    val request = DownloadManager.Request(Uri.parse(url))
+                        .setTitle(name)
+                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,name)
+                    val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                    manager.enqueue(request)
+                    status.text = "Download queued in Android Downloads (browser cookies not shared)"
+                } catch (_: Exception) {
+                    status.text = "Download not supported by this provider"
+                }
+            }
+        })
+        session.setPromptDelegate(object : GeckoSession.PromptDelegate {
+            override fun onFilePrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.FilePrompt
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
+                if (!hasWindowFocus() || pendingUpload != null) return GeckoResult.fromValue(prompt.dismiss())
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                pendingUpload = prompt to result
+                try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = if (prompt.mimeTypes?.size == 1) prompt.mimeTypes[0] else "*/*"
+                        if ((prompt.mimeTypes?.size ?: 0) > 1) putExtra(Intent.EXTRA_MIME_TYPES,prompt.mimeTypes)
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE,prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivityForResult(intent,FILE_PICKER)
+                } catch (_: Exception) {
+                    pendingUpload = null
+                    result.complete(prompt.dismiss())
+                }
+                return result
             }
         })
         session.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
@@ -274,9 +326,32 @@ class BrowserActivity : Activity() {
         }
         return JSONObject().put("accepted", true).put("completion", "Use browser_status to check page load")
     }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if (requestCode != FILE_PICKER) return
+        val pending = pendingUpload ?: return
+        pendingUpload = null
+        val prompt = pending.first
+        val result = pending.second
+        if (resultCode != RESULT_OK || data == null) {
+            result.complete(prompt.dismiss())
+            return
+        }
+        val items = mutableListOf<Uri>()
+        data.data?.let { items.add(it) }
+        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(items::add) }
+        val approved = items.filter { it.scheme == "content" }.distinct()
+        result.complete(when {
+            approved.isEmpty() -> prompt.dismiss()
+            approved.size == 1 -> prompt.confirm(this,approved.first())
+            else -> prompt.confirm(this,approved.toTypedArray())
+        })
+    }
     override fun onResume() { super.onResume(); visibleBrowser = this }
     override fun onPause() { revokePage(); if (visibleBrowser === this) visibleBrowser = null; super.onPause() }
     override fun onDestroy() {
+        pendingUpload?.let { runCatching { it.second.complete(it.first.dismiss()) } }
+        pendingUpload = null
         revokePage()
         if (visibleBrowser === this) visibleBrowser = null
         if (::view.isInitialized) view.releaseSession()
