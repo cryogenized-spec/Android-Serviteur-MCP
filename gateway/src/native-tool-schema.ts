@@ -607,5 +607,115 @@ export const nativeTools = [
       "destructiveHint": false,
       "openWorldHint": true
     }
+  },
+  {
+    "name": "sensor_read",
+    "description": "Read one standard physical sensor by key.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sensor": {
+          "type": "string",
+          "enum": [
+            "accelerometer",
+            "linearAcceleration",
+            "gravity",
+            "gyroscope",
+            "magneticField",
+            "rotationVector",
+            "gameRotationVector",
+            "light",
+            "proximity",
+            "pressure",
+            "ambientTemperature",
+            "relativeHumidity"
+          ]
+        }
+      },
+      "required": [
+        "sensor"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "sensor_sample",
+    "description": "Collect a bounded on-demand window from a standard sensor, returning actual timing and accuracy.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sensor": {
+          "type": "string",
+          "enum": [
+            "accelerometer",
+            "linearAcceleration",
+            "gravity",
+            "gyroscope",
+            "magneticField",
+            "rotationVector",
+            "gameRotationVector",
+            "light",
+            "proximity",
+            "pressure",
+            "ambientTemperature",
+            "relativeHumidity"
+          ]
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 3000
+        },
+        "rateHz": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "sensor",
+        "durationMs",
+        "rateHz"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "level_measure",
+    "description": "Measure screen-plane and edge tilt relative to horizontal using gravity; keep device still.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "compass_get",
+    "description": "Read magnetic device heading and estimated heading accuracy if available; not true north or human heading.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
   }
 ];
