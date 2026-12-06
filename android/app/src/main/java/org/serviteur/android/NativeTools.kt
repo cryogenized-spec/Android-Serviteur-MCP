@@ -36,7 +36,8 @@ class NativeTools(private val context: Context) {
             "settings_open", "haptic_feedback", "notifications_status", "notification_post",
             "files_selected_metadata", "files_selected_read_text", "files_selected_read_chunk",
             "activity_start", "activity_stop", "activity_status", "history_get", "history_summary", "history_clear",
-            "screen_share_status", "screen_share_snapshot", "wake_status", "wake_registration_token")
+            "screen_share_status", "screen_share_snapshot", "wake_status", "wake_registration_token",
+            "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map")
         @Volatile var selectedDocument: Uri? = null
         private const val MAX_TEXT_BYTES = 65536
         private const val MESSAGE_CHANNEL = "serviteur_messages"
@@ -45,7 +46,7 @@ class NativeTools(private val context: Context) {
 
     fun execute(tool: String, args: JSONObject): JSONObject {
         when (tool) {
-            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh", "app_share_text", "app_compose_email", "app_view_url", "history_get", "history_summary" -> Unit
+            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh", "app_share_text", "app_compose_email", "app_view_url", "history_get", "history_summary", "app_dial", "app_sms_draft", "app_open_map" -> Unit
             else -> require(args.length() == 0) { "Unexpected arguments" }
         }
         return when (tool) {
@@ -68,6 +69,7 @@ class NativeTools(private val context: Context) {
             "screen_share_snapshot" -> ScreenCaptureService.snapshot()
             "wake_status" -> WakeConfig.status(context)
             "wake_registration_token" -> { foreground(); JSONObject().put("token",WakeConfig.registrationToken(context)) }
+            "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map" -> appIntegration(tool,args)
             "apps_list" -> apps()
             "app_open" -> openApp(args)
             "app_share_text", "app_compose_email", "app_view_url" -> appIntent(tool, args)
@@ -177,6 +179,52 @@ class NativeTools(private val context: Context) {
             JSONObject().put("package", it.activityInfo.packageName)
                 .put("label", it.loadLabel(context.packageManager).toString())
         }))
+    }
+    private fun appIntegration(tool: String,args: JSONObject): JSONObject {
+        val activity = foreground()
+        fun number(): String {
+            val number = args.getString("number")
+            require(number.length in 1..32 && number.matches(Regex("[+0-9() .-]+")))
+            return number
+        }
+        val intent = when (tool) {
+            "app_share_selected_document", "app_view_selected_document" -> {
+                require(args.length() == 0)
+                val uri = requireDocument()
+                val type = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                if (tool == "app_share_selected_document") {
+                    Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM,uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        .setClipData(android.content.ClipData.newRawUri("Selected document",uri))
+                } else {
+                    Intent(Intent.ACTION_VIEW).setDataAndType(uri,type)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        .setClipData(android.content.ClipData.newRawUri("Selected document",uri))
+                }
+            }
+            "app_dial" -> {
+                require(args.length() == 1)
+                Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",number(),null))
+            }
+            "app_sms_draft" -> {
+                require(args.length() == 2)
+                val recipient = number()
+                val body = args.getString("text")
+                require(body.length <= 2000)
+                Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",recipient,null))
+                    .putExtra("sms_body",body)
+            }
+            "app_open_map" -> {
+                require(args.length() == 2)
+                val lat = args.getDouble("latitude")
+                val lon = args.getDouble("longitude")
+                require(lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0)
+                Intent(Intent.ACTION_VIEW,Uri.parse("geo:$lat,$lon?q=$lat,$lon"))
+            }
+            else -> error("Unsupported integration")
+        }
+        activity.startActivity(Intent.createChooser(intent,"Choose an app"))
+        return JSONObject().put("accepted",true).put("completed",false).put("status","chooser_requested")
     }
     private fun appIntent(tool: String, args: JSONObject): JSONObject {
         val activity = foreground()
