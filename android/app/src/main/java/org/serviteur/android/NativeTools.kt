@@ -38,7 +38,8 @@ class NativeTools(private val context: Context) {
             "activity_start", "activity_stop", "activity_status", "history_get", "history_summary", "history_clear",
             "screen_share_status", "screen_share_snapshot", "wake_status", "wake_registration_token",
             "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map",
-            "screen_control_status", "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll")
+            "screen_control_status", "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll",
+            "history_record_orientation", "history_record_location", "history_mark", "history_settings", "history_set_retention")
         @Volatile var selectedDocument: Uri? = null
         private const val MAX_TEXT_BYTES = 65536
         private const val MESSAGE_CHANNEL = "serviteur_messages"
@@ -47,7 +48,7 @@ class NativeTools(private val context: Context) {
 
     fun execute(tool: String, args: JSONObject): JSONObject {
         when (tool) {
-            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh", "app_share_text", "app_compose_email", "app_view_url", "history_get", "history_summary", "app_dial", "app_sms_draft", "app_open_map", "screen_control_click", "screen_control_fill", "screen_control_scroll" -> Unit
+            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh", "app_share_text", "app_compose_email", "app_view_url", "history_get", "history_summary", "app_dial", "app_sms_draft", "app_open_map", "screen_control_click", "screen_control_fill", "screen_control_scroll", "history_mark", "history_set_retention" -> Unit
             else -> require(args.length() == 0) { "Unexpected arguments" }
         }
         return when (tool) {
@@ -66,6 +67,14 @@ class NativeTools(private val context: Context) {
             "history_get" -> history(args, false)
             "history_summary" -> history(args, true)
             "history_clear" -> { ContextStore(context).use { it.clearAll() }; JSONObject().put("cleared",true) }
+            "history_record_orientation" -> recordOrientation()
+            "history_record_location" -> recordLocation()
+            "history_mark" -> markHistory(args)
+            "history_settings" -> ContextStore(context).use { it.settings() }
+            "history_set_retention" -> {
+                require(args.length() == 1 && args.opt("days") is Int)
+                ContextStore(context).use { it.setRetentionDays(args.getInt("days")) }
+            }
             "screen_share_status" -> ScreenCaptureService.status()
             "screen_share_snapshot" -> ScreenCaptureService.snapshot()
             "wake_status" -> WakeConfig.status(context)
@@ -85,6 +94,32 @@ class NativeTools(private val context: Context) {
             "files_selected_read_chunk" -> readChunk(args)
             else -> error("Unsupported native tool")
         }
+    }
+    private fun recordOrientation(): JSONObject {
+        check(SessionService.active && !context.getSystemService(KeyguardManager::class.java).isDeviceLocked)
+        val reading = PhysicalSensors(context).orientation()
+        check(reading.optString("orientationStatus") == "ok" || reading.has("level")) { "No physical orientation observation available" }
+        ContextStore(context).use { it.append("orientation",reading) }
+        return JSONObject().put("recorded",true).put("kind","orientation")
+            .put("source","device orientation, not human body direction")
+    }
+    private fun recordLocation(): JSONObject {
+        val result = location()
+        check(result.has("latitude") && result.has("longitude")) { "No location fix available" }
+        val age = result.optLong("ageMs",Long.MAX_VALUE)
+        check(age in 0..600000) { "Location fix older than 10 minutes; refresh it explicitly first" }
+        ContextStore(context).use { it.append("location",result) }
+        return JSONObject().put("recorded",true).put("kind","location")
+            .put("ageMs",age).put("accuracyM",result.opt("accuracyM") ?: JSONObject.NULL)
+    }
+    private fun markHistory(args: JSONObject): JSONObject {
+        require(args.length() == 2 && args.opt("label") is String && args.opt("note") is String)
+        val label = args.getString("label")
+        val note = args.getString("note")
+        require(label.isNotBlank() && label.length <= 80 && note.length <= 1024)
+        ContextStore(context).use { it.append("manual",JSONObject()
+            .put("label",label).put("note",note).put("source","manual_or_user_requested")) }
+        return JSONObject().put("recorded",true).put("kind","manual")
     }
     private fun history(args: JSONObject, summary: Boolean): JSONObject {
         require(args.length() == if (summary) 1 else 2)
