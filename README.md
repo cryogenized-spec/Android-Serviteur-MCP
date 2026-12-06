@@ -3,7 +3,7 @@
 Native Kotlin Android companion + Cloudflare MCP gateway. The current implementation provides a user-started, authenticated WebSocket session with ten read-only device and sensor tools plus six embedded-browser tools.
 
 ## Build
-- Android: JDK 17, Android SDK 35, Gradle 8.9. Run `cd android && gradle :app:assembleDebug`. CI also builds an APK.
+- Android: JDK 17, Android SDK 37, Gradle 9.6.0 (AGP 9.5.3; built-in Kotlin). Run `cd android && gradle :app:assembleDebug`. CI also builds an APK.
 - Gateway: Node.js 22+, `cd gateway && npm install && npm run check && npm run dev`.
 - Deploy using `npx wrangler deploy` after configuring separate high-entropy secrets using `npx wrangler secret put DEVICE_TOKEN` and `npx wrangler secret put MCP_TOKEN`. Never commit secrets.
 - On the phone, enter the deployed wss://.../device URL and DEVICE_TOKEN, then tap Connect. The foreground service keeps the session active while switching apps. Grant session notifications; disconnect from the application or its notification. Enable Remember pairing to save credentials encrypted with Android Keystore, or use Forget saved pairing to remove them.
