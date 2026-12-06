@@ -1,0 +1,96 @@
+import { DurableObject } from "cloudflare:workers";
+
+interface Env { DEVICE: DurableObjectNamespace<DeviceSession>; DEVICE_TOKEN: string; MCP_TOKEN: string }
+const tools = [
+  { name: "device_status", description: "Read model and Android version of the connected device.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true } },
+  { name: "battery_status", description: "Read battery percentage, charging state and temperature.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true } },
+];
+const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+function allowed(request: Request, secret: string | undefined) {
+  return !!secret && secret.length >= 32 && request.headers.get("Authorization") === "Bearer " + secret;
+}
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    if (path === "/health" && request.method === "GET") return json({ ok: true });
+    const device = env.DEVICE.get(env.DEVICE.idFromName("primary"));
+    if (path === "/device") {
+      if (!allowed(request, env.DEVICE_TOKEN)) return new Response("Unauthorized", { status: 401 });
+      if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("WebSocket required", { status: 426 });
+      return device.fetch(request);
+    }
+    if (path !== "/mcp") return new Response("Not found", { status: 404 });
+    if (!allowed(request, env.MCP_TOKEN)) return new Response("Unauthorized", { status: 401 });
+    if (request.headers.has("Origin")) return new Response("Browser origins not enabled", { status: 403 });
+    if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+    let body: any;
+    try { body = await request.json(); } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400); }
+    if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string") return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } }, 400);
+    if (body.id === undefined) return new Response(null, { status: 202 });
+    const result = (data: unknown) => json({ jsonrpc: "2.0", id: body.id, result: data });
+    const error = (code: number, message: string) => json({ jsonrpc: "2.0", id: body.id, error: { code, message } });
+    switch (body.method) {
+      case "initialize": return result({ protocolVersion: ["2025-03-26", "2025-06-18", "2025-11-25"].includes(body.params?.protocolVersion) ? body.params.protocolVersion : "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "android-serviteur", version: "0.1.0" } });
+      case "ping": return result({});
+      case "tools/list": return result({ tools });
+      case "tools/call": {
+        const name = body.params?.name;
+        if (!tools.some(t => t.name === name)) return error(-32602, "Unknown tool");
+        try {
+          const data = await device.fetch(new Request("https://internal/run", { method: "POST", body: JSON.stringify({ tool: name }) }));
+          const value = await data.json();
+          return result({ content: [{ type: "text", text: JSON.stringify(value) }], isError: !data.ok });
+        } catch { return result({ content: [{ type: "text", text: "Device unavailable" }], isError: true }); }
+      }
+      default: return error(-32601, "Method not found");
+    }
+  },
+} satisfies ExportedHandler<Env>;
+
+type Pending = { resolve: (response: Response) => void; timer: ReturnType<typeof setTimeout> };
+export class DeviceSession extends DurableObject<Env> {
+  private socket?: WebSocket;
+  private pending = new Map<string, Pending>();
+  async fetch(request: Request): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    if (path === "/device" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+      if (this.socket) return new Response("Device session already connected", { status: 409 });
+      const pair = new WebSocketPair();
+      const client = pair[0], server = pair[1];
+      server.accept();
+      this.socket = server;
+      server.addEventListener("message", event => {
+        if (this.socket !== server || typeof event.data !== "string") return;
+        try {
+          const message = JSON.parse(event.data);
+          const pending = this.pending.get(message.id);
+          if (!pending || !message.result || typeof message.result !== "object") return;
+          clearTimeout(pending.timer);
+          this.pending.delete(message.id);
+          pending.resolve(json(message.result));
+        } catch { /* Ignore invalid replies. */ }
+      });
+      const disconnected = () => {
+        if (this.socket !== server) return;
+        this.socket = undefined;
+        for (const p of this.pending.values()) { clearTimeout(p.timer); p.resolve(json({ error: "Device disconnected" }, 503)); }
+        this.pending.clear();
+      };
+      server.addEventListener("close", disconnected);
+      server.addEventListener("error", disconnected);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (path !== "/run" || request.method !== "POST") return new Response("Not found", { status: 404 });
+    const { tool } = await request.json() as { tool: string };
+    if (!tools.some(t => t.name === tool)) return json({ error: "Unknown tool" }, 400);
+    const ws = this.socket;
+    if (!ws) return json({ error: "Device is offline; open Android Serviteur and connect." }, 503);
+    return new Promise<Response>(resolve => {
+      const id = crypto.randomUUID();
+      const timer = setTimeout(() => { this.pending.delete(id); resolve(json({ error: "Device response timeout" }, 504)); }, 8000);
+      this.pending.set(id, { resolve, timer });
+      try { ws.send(JSON.stringify({ id, tool })); }
+      catch { clearTimeout(timer); this.pending.delete(id); resolve(json({ error: "Device unavailable" }, 503)); }
+    });
+  }
+}

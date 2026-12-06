@@ -1,0 +1,11 @@
+name = "android-serviteur-mcp"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+[[durable_objects.bindings]]
+name = "DEVICE"
+class_name = "DeviceSession"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DeviceSession"]

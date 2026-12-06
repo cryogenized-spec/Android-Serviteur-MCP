@@ -1,0 +1,10 @@
+**/.gradle/
+**/build/
+**/node_modules/
+**/.wrangler/
+**/local.properties
+**/.dev.vars*
+**/google-services.json
+*.jks
+*.keystore
+.env*

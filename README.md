@@ -1,5 +1,14 @@
 # Android Serviteur MCP
 
-Native Android companion and Cloudflare MCP gateway. The initial milestone is an authenticated, user-started device session with read-only battery and device status tools. GeckoView, Firebase wake notifications and ChatGPT integration follow after the transport is validated.
+Native Kotlin Android companion + Cloudflare MCP gateway. Phase 1 is a user-started, authenticated WebSocket session with two read-only tools: device_status and battery_status.
 
-No secrets belong in this public repository. Keep device and MCP credentials separate, and use TLS. No root access or persistent polling.
+## Build
+- Android: JDK 17, Android SDK 35, Gradle 8.9. Run `cd android && gradle :app:assembleDebug`. CI also builds an APK.
+- Gateway: Node.js 22+, `cd gateway && npm install && npm run check && npm run dev`.
+- Deploy using `npx wrangler deploy` after configuring separate high-entropy secrets using `npx wrangler secret put DEVICE_TOKEN` and `npx wrangler secret put MCP_TOKEN`. Never commit secrets.
+- On the phone, enter the deployed wss://.../device URL and DEVICE_TOKEN, then tap Connect. The session closes when leaving the activity. Credentials are not persisted in phase 1.
+- MCP endpoint: https://.../mcp. Use Authorization: Bearer MCP_TOKEN in a compatible MCP client. This prototype uses stateless JSON responses for Streamable HTTP; OAuth-based ChatGPT registration remains a later integration task.
+- `GET /health` checks gateway availability without exposing device data.
+
+## Scope
+Phase 1: manual session, device model/Android version and battery information only. No root, polling, background service, browser automation or sensitive identifiers. Later milestones: secure pairing/credential storage, FCM user-visible wake flow, GeckoView browser integration, ChatGPT OAuth integration and end-to-end testing.
