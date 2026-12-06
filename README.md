@@ -1,6 +1,6 @@
 # Android Serviteur MCP
 
-Native Kotlin Android companion + Cloudflare MCP gateway. The current implementation provides a user-started, authenticated WebSocket session with 51 MCP tools across diagnostics, physical sensors, browser navigation and capture, native Android operations, local Markdown vault access, and document transfers.
+Native Kotlin Android companion + Cloudflare MCP gateway. The current implementation provides a user-started, authenticated WebSocket session with 81 MCP tools across diagnostics, physical sensors, contextual activity history, visible browser automation, native app integration, local vaults, file transfers, consented screen sharing and optional accessibility control.
 
 ## Build
 - Android: JDK 17, Android SDK 37.2, Gradle 9.6.0 (AGP 9.5.3; built-in Kotlin with KGP 2.4.20). Run `cd android && gradle :app:assembleDebug`. CI also builds an APK.
@@ -27,3 +27,11 @@ Select an existing vault folder in the Android app during an active session. Six
 - The local bubble-level screen operates without a gateway. Sensor and location accuracy depend on hardware and Android permissions. Location refresh is a cancellable foreground one-shot request, not continuous tracking.
 - Read selected files in bounded byte ranges, or stage incoming files for verified local export via Android's document picker. Staged file verification and destination readback verification are distinct. No cloud-to-phone transfer pipeline is deployed.
 - CI success means compilation and gateway tests, not physical handset or live service validation. See docs/handset-smoke-test.md.
+
+## Remaining setup and on-device verification
+
+The Android source is now structured for local physical-activity recording (permission gated), SQLite historical queries and deletion, Android MediaProjection screen captures (separate system consent and ongoing Stop notification), native application choosers, optional on-demand Android Accessibility-based screen interaction (manual Settings activation plus a separate local toggle), and optional Firebase Cloud Messaging wake. The screen control service does not inspect or log events automatically.
+
+To enable FCM, import a matching Firebase Android client configuration on the handset and save encrypted pairing; see [FCM wake instructions](docs/fcm-wake.md). Google/Firebase project creation and signing credentials are not embedded, and cloud sender deployment remains a separate phase.
+
+**Build success does not mean a real Redmi 15 4G has been tested.** Follow the [handset smoke-test matrix](docs/handset-smoke-test.md) to validate Android system permissions, UI navigation, screenshot delivery, file sharing, activity recognition, HyperOS background management and FCM delivery. Cloudflare Worker deployment, MCP OAuth registration and end-to-end ChatGPT connector validation are still deferred.
