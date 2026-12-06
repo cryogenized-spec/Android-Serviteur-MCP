@@ -23,7 +23,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.FutureTask
 
-/** Explicitly started, visible, read-only device session. No boot or silent restart. */
+/** Explicitly started, visible device session; bounded reconnect backoff only within the running service. No boot or silent restart. */
 class SessionService : Service() {
     companion object {
         const val ACTION_CONNECT = "org.serviteur.android.CONNECT"
@@ -43,6 +43,9 @@ class SessionService : Service() {
     private val vaultTools by lazy { VaultTools(this) }
     private val incomingFiles by lazy { IncomingFiles(this) }
     @Volatile private var socket: WebSocket? = null
+    private var currentPairing: Pairing? = null
+    private var failures = 0
+    private var retry: Runnable? = null
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -70,11 +73,22 @@ class SessionService : Service() {
         try {
             startForeground(NOTIFICATION_ID, notification(sessionStatus))
             require(pairing.valid())
-            val request = Request.Builder().url(pairing.endpoint).header("Authorization", "Bearer " + pairing.token).build()
+            currentPairing = pairing
+            connectSocket(pairing)
+        } catch (_: Exception) {
+            finishSession("Unable to start session; check connection settings")
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun connectSocket(pairing: Pairing) {
+        check(active && currentPairing === pairing && socket == null)
+        val request = Request.Builder().url(pairing.endpoint).header("Authorization", "Bearer " + pairing.token).build()
             socket = client.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(ws: WebSocket, response: Response) {
                     main.post {
                         if (socket !== ws) { ws.cancel(); return@post }
+                        failures = 0
                         sessionStatus = "Connected · device and browser session"
                         notifications.notify(NOTIFICATION_ID, notification(sessionStatus))
                     }
@@ -137,18 +151,46 @@ class SessionService : Service() {
                     ws.close(1000, "Session ended")
                 }
                 override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                    main.post { if (socket === ws) finishSession("Disconnected by gateway") }
+                    main.post { if (socket === ws) { if (code == 1000 || code == 1008) finishSession("Disconnected by gateway") else recover(ws) } }
                 }
                 override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                     main.post {
-                        if (socket === ws) finishSession("Connection failed" + (response?.let { " (HTTP " + it.code + ")" } ?: ""))
+                        if (socket === ws) {
+                            val code = response?.code
+                            if (code == 401 || code == 403 || code == 404 || code == 400 || code == 426) finishSession("Connection rejected (HTTP " + code + ")")
+                            else recover(ws)
+                        }
                     }
                 }
             })
-        } catch (_: Exception) {
-            finishSession("Unable to start session; check connection settings")
+    }
+
+    private fun recover(failed: WebSocket) {
+        if (!active || socket !== failed) return
+        socket = null
+        failed.cancel()
+        // Transport failure ends data sharing; reconnection does not replay commands or restore document grants.
+        NativeTools.selectedDocument = null
+        VaultTools.tree = null
+        VaultTools.writable = false
+        IncomingFiles.reset()
+        FreshLocation.clear()
+        val pairing = currentPairing ?: run { finishSession("Disconnected"); return }
+        val delay = minOf(60_000L, 1000L shl failures.coerceIn(0, 6))
+        failures = (failures + 1).coerceAtMost(6)
+        sessionStatus = "Reconnecting in " + delay / 1000 + "s · sharing cleared"
+        notifications.notify(NOTIFICATION_ID, notification(sessionStatus))
+        retry?.let { main.removeCallbacks(it) }
+        val task = Runnable {
+            retry = null
+            if (active && currentPairing === pairing && socket == null) {
+                sessionStatus = "Connecting…"
+                notifications.notify(NOTIFICATION_ID, notification(sessionStatus))
+                try { connectSocket(pairing) } catch (_: Exception) { finishSession("Unable to reconnect") }
+            }
         }
-        return START_NOT_STICKY
+        retry = task
+        main.postDelayed(task, delay)
     }
 
     private fun notification(message: String): Notification {
@@ -170,6 +212,10 @@ class SessionService : Service() {
 
     private fun finishSession(message: String) {
         active = false
+        retry?.let { main.removeCallbacks(it) }
+        retry = null
+        currentPairing = null
+        failures = 0
         NativeTools.selectedDocument = null
         VaultTools.tree = null
         VaultTools.writable = false
@@ -185,6 +231,10 @@ class SessionService : Service() {
 
     override fun onDestroy() {
         active = false
+        retry?.let { main.removeCallbacks(it) }
+        retry = null
+        currentPairing = null
+        failures = 0
         NativeTools.selectedDocument = null
         VaultTools.tree = null
         VaultTools.writable = false
@@ -193,7 +243,7 @@ class SessionService : Service() {
         val old = socket
         socket = null
         old?.cancel()
-        if (sessionStatus.startsWith("Connected") || sessionStatus.startsWith("Connecting")) sessionStatus = "Disconnected"
+        if (sessionStatus.startsWith("Connected") || sessionStatus.startsWith("Connecting") || sessionStatus.startsWith("Reconnecting")) sessionStatus = "Disconnected"
         stopForeground(STOP_FOREGROUND_REMOVE)
         client.dispatcher.executorService.shutdown()
         client.connectionPool.evictAll()
