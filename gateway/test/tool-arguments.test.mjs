@@ -130,3 +130,9 @@ test("screen-sharing status and screenshot tools accept no extra arguments", () 
   assert.equal(validateArgs("screen_share_snapshot",{}),true);
   assert.equal(validateArgs("screen_share_snapshot",{record:true}),false);
 });
+
+test("FCM wake status and registration-token retrieval have closed argument schemas", () => {
+  assert.equal(validateArgs("wake_status",{}),true);
+  assert.equal(validateArgs("wake_registration_token",{}),true);
+  assert.equal(validateArgs("wake_registration_token",{enabled:true}),false);
+});
