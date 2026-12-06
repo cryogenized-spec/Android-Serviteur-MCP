@@ -43,7 +43,7 @@ class ScreenCaptureService : Service() {
             .put("requiresAndroidConsent",true).put("capturesOtherApps",true)
             .put("screenContentCanBeSensitive",true)
         fun stop(context: Context) {
-            context.startService(Intent(context, ScreenCaptureService::class.java).setAction(ACTION_STOP))
+            activeService?.let { service -> service.main.post { service.stopSelf() } }
         }
         fun snapshot(): JSONObject {
             check(SessionService.active)
