@@ -85,6 +85,42 @@ const tools = [
     "annotations": {
       "readOnlyHint": true
     }
+  },
+  {
+    "name": "sensors_list",
+    "description": "List available physical sensors, units, hardware ranges and nominal power; no sensor samples collected.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "sensors_snapshot",
+    "description": "Acquire one short foreground snapshot of available motion, rotation, light, proximity and environmental sensors. Returns sample age, units, accuracy and unavailable status.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "orientation_get",
+    "description": "Read device pitch, roll, magnetic azimuth when available, and gravity-derived surface tilt. This measures device orientation, not human gaze; hold still for level readings.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
   }
 ];
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
