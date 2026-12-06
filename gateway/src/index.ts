@@ -1,3 +1,4 @@
+import { nativeTools } from "./native-tool-schema";
 import { validateArgs } from "./tool-arguments";
 import { DurableObject } from "cloudflare:workers";
 
@@ -216,7 +217,8 @@ const tools = [
       "destructiveHint": false,
       "openWorldHint": true
     }
-  }
+  },
+  ...nativeTools
 ];
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 function allowed(request: Request, secret: string | undefined) {
