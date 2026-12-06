@@ -44,6 +44,7 @@ class MainActivity : Activity() {
             status.append("\nActivity history: " + ActivityHistory.status().optString("state"))
             status.append("\nScreen sharing: " + ScreenCaptureService.status().optString("state"))
             status.append("\nFCM wake: " + WakeConfig.status(applicationContext).optString("status"))
+            status.append("\nScreen interaction: " + if (ServiteurAccessibilityService.status(applicationContext).optBoolean("localControlEnabled")) "local opt-in enabled" else "disabled")
             val active = SessionService.active
             connectButton.isEnabled = !active
             disconnectButton.isEnabled = active
@@ -151,6 +152,26 @@ class MainActivity : Activity() {
         panel.addView(Button(this).apply {
             text = "Disable FCM connection wake"
             setOnClickListener { notice.text = WakeConfig.disable(applicationContext).toString() }
+        })
+        panel.addView(Button(this).apply {
+            text = "Open Android Accessibility settings"
+            setOnClickListener {
+                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Enable local screen control"
+            setOnClickListener {
+                ServiteurAccessibilityService.setUserEnabled(this@MainActivity,true)
+                notice.text = "Screen interaction enabled locally; Android Accessibility grant also required"
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Disable local screen control"
+            setOnClickListener {
+                ServiteurAccessibilityService.setUserEnabled(this@MainActivity,false)
+                notice.text = "Screen interaction disabled"
+            }
         })
         panel.addView(Button(this).apply { text = "Open bubble level"; setOnClickListener { startActivity(Intent(this@MainActivity, LevelActivity::class.java)) } })
         panel.addView(Button(this).apply { text = "Open Serviteur browser"; setOnClickListener { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) } })
