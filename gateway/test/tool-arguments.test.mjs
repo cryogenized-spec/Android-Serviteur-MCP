@@ -73,3 +73,9 @@ test("incoming transfers validate names, offsets, hash and encoded chunk sizes",
   assert.equal(validateArgs("file_receive_cancel",{transferId:"bad"}),false);
   assert.equal(validateArgs("file_receive_status",{}),true);
 });
+
+test("browser viewport inputs are finite and bounded", () => {
+  assert.equal(validateArgs("browser_scroll",{x:0,y:1}),true);
+  for (const args of [{x:0,y:4},{x:NaN,y:0},{x:0,y:"1"},{x:0},{x:0,y:0,extra:true}]) assert.equal(validateArgs("browser_scroll",args),false);
+  assert.equal(validateArgs("browser_screenshot",{}),true);
+});
