@@ -129,6 +129,76 @@ class PhysicalSensors(context: Context) {
             .put("readings", result)
     }
 
+    fun readSensor(key: String): JSONObject {
+        val kind = kinds.firstOrNull { it.key == key } ?: error("Unknown sensor key")
+        val (readings, errors) = capture(listOf(kind))
+        val reading = readings[kind.type]
+        return (if (reading == null) JSONObject().put("status", errors[kind.type] ?: "unavailable")
+            else readingJson(reading).put("status", "ok"))
+            .put("sensor", key).put("units", kind.units)
+    }
+
+    /** Bounded observation window; the caller receives actual sample timing, not the requested rate as fact. */
+    fun sampleSensor(key: String, durationMs: Int, rateHz: Int): JSONObject {
+        require(durationMs in 100..3000 && rateHz in 1..50)
+        val kind = kinds.firstOrNull { it.key == key } ?: error("Unknown sensor key")
+        val result = JSONObject().put("sensor", key).put("units", kind.units)
+            .put("requestedDurationMs", durationMs).put("requestedRateHz", rateHz)
+        val sensor = manager.getDefaultSensor(kind.type)
+            ?: return result.put("status", "not_available")
+        val lock = Any()
+        val readings = mutableListOf<Reading>()
+        val thread = HandlerThread("serviteur-sensor-window").apply { start() }
+        val handler = Handler(thread.looper)
+        var collecting = true
+        val finished = CountDownLatch(1)
+        val startNs = SystemClock.elapsedRealtimeNanos()
+        val listener = object : SensorEventListener {
+            override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
+            override fun onSensorChanged(event: SensorEvent) {
+                synchronized(lock) {
+                    if (!collecting || !SessionService.active || event.timestamp < startNs) return
+                    if (readings.size >= 150) return
+                    val previous = readings.lastOrNull()
+                    if (previous != null && event.timestamp - previous.timestampNs < 1_000_000_000L / rateHz * 9 / 10) return
+                    readings.add(Reading(event.values.copyOf(), event.accuracy, event.timestamp))
+                }
+            }
+        }
+        try {
+            val registered = manager.registerListener(listener, sensor, 1_000_000 / rateHz, handler)
+            if (!registered) return result.put("status", "registration_failed")
+            handler.postDelayed({ finished.countDown() }, durationMs.toLong())
+            finished.await(durationMs.toLong() + 500, TimeUnit.MILLISECONDS)
+        } finally {
+            synchronized(lock) { collecting = false }
+            manager.unregisterListener(listener)
+            thread.quitSafely()
+        }
+        val samples = synchronized(lock) { readings.toList() }
+        val span = if (samples.size > 1) (samples.last().timestampNs - samples.first().timestampNs) / 1_000_000_000.0 else 0.0
+        return result.put("status", if (samples.isEmpty()) "no_samples" else "ok")
+            .put("count", samples.size).put("observedSpanMs", span * 1000.0)
+            .put("observedRateHz", if (span > 0) (samples.size - 1) / span else JSONObject.NULL)
+            .put("samples", JSONArray(samples.map { readingJson(it) }))
+    }
+
+    fun level(): JSONObject {
+        val orientation = orientation()
+        return orientation.optJSONObject("level")?.put("status", "ok")
+            ?: JSONObject().put("status", "unavailable")
+    }
+
+    fun compass(): JSONObject {
+        val orientation = orientation()
+        val heading = orientation.opt("azimuthDeg")
+        return JSONObject().put("status", if (heading is Number) "ok" else "unavailable")
+            .put("headingDeg", heading ?: JSONObject.NULL)
+            .put("reference", orientation.optString("headingReference", "unavailable"))
+            .put("estimatedHeadingAccuracyDeg", orientation.opt("estimatedHeadingAccuracyDeg") ?: JSONObject.NULL)
+            .put("coordinateFrame", "device top edge; magnetic north, not true north")
+    }
+
     fun orientation(): JSONObject {
         val selected = kinds.filter { it.type in listOf(Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_GRAVITY, Sensor.TYPE_ACCELEROMETER) }
         val (readings, _) = capture(selected)
