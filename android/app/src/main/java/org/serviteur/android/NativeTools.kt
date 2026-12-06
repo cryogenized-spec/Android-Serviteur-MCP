@@ -32,7 +32,7 @@ import java.nio.charset.CodingErrorAction
 class NativeTools(private val context: Context) {
     companion object {
         val names = listOf("thermal_status", "screen_status", "audio_status", "connectivity_details",
-            "camera_inventory", "location_status", "location_get", "apps_list", "app_open",
+            "camera_inventory", "location_status", "location_get", "location_refresh", "location_refresh_status", "apps_list", "app_open",
             "settings_open", "haptic_feedback", "notifications_status", "notification_post",
             "files_selected_metadata", "files_selected_read_text", "files_selected_read_chunk")
         @Volatile var selectedDocument: Uri? = null
@@ -43,7 +43,7 @@ class NativeTools(private val context: Context) {
 
     fun execute(tool: String, args: JSONObject): JSONObject {
         when (tool) {
-            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk" -> Unit
+            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh" -> Unit
             else -> require(args.length() == 0) { "Unexpected arguments" }
         }
         return when (tool) {
@@ -54,6 +54,8 @@ class NativeTools(private val context: Context) {
             "camera_inventory" -> cameras()
             "location_status" -> locationStatus()
             "location_get" -> location()
+            "location_refresh" -> { require(args.length() == 1 && args.opt("provider") is String); FreshLocation.start(foreground(), args.getString("provider")) }
+            "location_refresh_status" -> { foreground(); FreshLocation.status() }
             "apps_list" -> apps()
             "app_open" -> openApp(args)
             "settings_open" -> openSettings(args)
@@ -125,19 +127,21 @@ class NativeTools(private val context: Context) {
         return JSONObject().put("approximateGranted", granted(Manifest.permission.ACCESS_COARSE_LOCATION))
             .put("preciseGranted", granted(Manifest.permission.ACCESS_FINE_LOCATION))
             .put("enabledProviders", JSONArray(manager.getProviders(true)))
-            .put("collectionMode", "foreground cached fix only")
+            .put("collectionMode", "foreground cached or cancellable one-shot fix")
+            .put("refreshSupported", Build.VERSION.SDK_INT >= 30)
     }
     private fun location(): JSONObject {
-        foreground()
+        val activity = foreground()
         val precise = granted(Manifest.permission.ACCESS_FINE_LOCATION)
         check(precise || granted(Manifest.permission.ACCESS_COARSE_LOCATION)) { "Grant location permission on the phone first" }
         val manager = context.getSystemService(LocationManager::class.java)
         val providers = manager.getProviders(true).filter { precise || it == LocationManager.NETWORK_PROVIDER }
-        val fix = providers.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+        val refreshed = FreshLocation.latest(activity)
+        val fix = (providers.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() } + listOfNotNull(refreshed))
             .maxByOrNull { it.elapsedRealtimeNanos }
             ?: return JSONObject().put("status", "no_cached_fix")
         val ageMs = ((SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1000000).coerceAtLeast(0)
-        return JSONObject().put("status", "cached").put("latitude", fix.latitude).put("longitude", fix.longitude)
+        return JSONObject().put("status", if (refreshed != null && fix.elapsedRealtimeNanos == refreshed.elapsedRealtimeNanos) "current_location_result" else "cached").put("latitude", fix.latitude).put("longitude", fix.longitude)
             .put("accuracyM", if (fix.hasAccuracy()) fix.accuracy.toDouble() else JSONObject.NULL)
             .put("provider", fix.provider).put("ageMs", ageMs).put("timeUnixMs", fix.time)
             .put("precisePermission", precise)
