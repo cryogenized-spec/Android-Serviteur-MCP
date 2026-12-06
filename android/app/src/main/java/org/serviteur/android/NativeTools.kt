@@ -34,7 +34,8 @@ class NativeTools(private val context: Context) {
         val names = listOf("thermal_status", "screen_status", "audio_status", "connectivity_details",
             "camera_inventory", "location_status", "location_get", "location_refresh", "location_refresh_status", "apps_list", "app_open", "app_share_text", "app_compose_email", "app_view_url",
             "settings_open", "haptic_feedback", "notifications_status", "notification_post",
-            "files_selected_metadata", "files_selected_read_text", "files_selected_read_chunk")
+            "files_selected_metadata", "files_selected_read_text", "files_selected_read_chunk",
+            "activity_start", "activity_stop", "activity_status", "history_get", "history_summary", "history_clear")
         @Volatile var selectedDocument: Uri? = null
         private const val MAX_TEXT_BYTES = 65536
         private const val MESSAGE_CHANNEL = "serviteur_messages"
@@ -43,7 +44,7 @@ class NativeTools(private val context: Context) {
 
     fun execute(tool: String, args: JSONObject): JSONObject {
         when (tool) {
-            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh", "app_share_text", "app_compose_email", "app_view_url" -> Unit
+            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh", "app_share_text", "app_compose_email", "app_view_url", "history_get", "history_summary" -> Unit
             else -> require(args.length() == 0) { "Unexpected arguments" }
         }
         return when (tool) {
@@ -56,6 +57,12 @@ class NativeTools(private val context: Context) {
             "location_get" -> location()
             "location_refresh" -> { require(args.length() == 1 && args.opt("provider") is String); FreshLocation.start(foreground(), args.getString("provider")) }
             "location_refresh_status" -> { foreground(); FreshLocation.status() }
+            "activity_start" -> ActivityHistory.start(foreground())
+            "activity_stop" -> { foreground(); ActivityHistory.stop(context) }
+            "activity_status" -> ActivityHistory.status()
+            "history_get" -> history(args, false)
+            "history_summary" -> history(args, true)
+            "history_clear" -> { ContextStore(context).use { it.clearAll() }; JSONObject().put("cleared",true) }
             "apps_list" -> apps()
             "app_open" -> openApp(args)
             "app_share_text", "app_compose_email", "app_view_url" -> appIntent(tool, args)
@@ -67,6 +74,15 @@ class NativeTools(private val context: Context) {
             "files_selected_read_text" -> readDocument()
             "files_selected_read_chunk" -> readChunk(args)
             else -> error("Unsupported native tool")
+        }
+    }
+    private fun history(args: JSONObject, summary: Boolean): JSONObject {
+        require(args.length() == if (summary) 1 else 2)
+        val since = args.getLong("sinceUnixMs")
+        require(since >= 0)
+        return ContextStore(context).use {
+            if (summary) it.summary(since)
+            else it.recent(since, args.getInt("limit"))
         }
     }
     private fun foreground(): MainActivity {
