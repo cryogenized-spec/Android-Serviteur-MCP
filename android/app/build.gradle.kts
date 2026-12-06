@@ -30,4 +30,5 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.mozilla.geckoview:geckoview:161.0.20261130185826")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    implementation("com.google.firebase:firebase-messaging:26.0.2")
 }
