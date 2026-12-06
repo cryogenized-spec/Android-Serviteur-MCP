@@ -717,5 +717,45 @@ export const nativeTools = [
       "destructiveHint": false,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "location_refresh",
+    "description": "Request a cancellable, one-shot location fix while the authorized Android Serviteur activity is visible. Requires the device owner's Android location permission; GPS specifically requires precise permission. Returns acquisition status, not coordinates.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "automatic",
+            "gps",
+            "network"
+          ]
+        }
+      },
+      "required": [
+        "provider"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "location_refresh_status",
+    "description": "Read the current foreground location request status and fix age/accuracy. Use location_get to read an authorized fix.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
   }
 ];
