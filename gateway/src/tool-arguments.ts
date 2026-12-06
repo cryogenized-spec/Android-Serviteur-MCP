@@ -8,6 +8,7 @@ export function validateArgs(tool: string, args: unknown): args is Record<string
   const markdownPath = (v: unknown): v is string => vaultPath(v) && v.toLowerCase().endsWith(".md");
   const noteText = (v: unknown): v is string => typeof v === "string" && new TextEncoder().encode(v).length <= 65536;
   switch (tool) {
+    case "files_selected_read_chunk": return only("offset", "length") && typeof a.offset === "number" && Number.isInteger(a.offset) && a.offset >= 0 && a.offset <= 1073741824 && typeof a.length === "number" && Number.isInteger(a.length) && a.length >= 1 && a.length <= 65536;
     case "vault_list": return only("path") && vaultPath(a.path, true);
     case "vault_read": return only("path") && markdownPath(a.path);
     case "vault_mkdir": return only("path") && vaultPath(a.path);
