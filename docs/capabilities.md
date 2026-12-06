@@ -58,3 +58,7 @@ A visible, explicitly started service retries interrupted transport with exponen
 ## Phase 14: native app interoperability
 
 Three foreground tools open Android's native chooser for text sharing, email composition and HTTPS links. The user chooses the target app and completes any external action. No automatic sending, private app database access, credential retrieval or accessibility-based remote control is included. The email intent supplies a draft only. Also correct MIME validation in the gateway and add regression coverage.
+
+## Phase 15: User-controlled physical activity history
+
+The activity recording feature uses the official Google Play Services ActivityRecognitionClient, requests the Android ACTIVITY_RECOGNITION permission, and is started only from the visible Serviteur interface or its permission-gated tool. The app requests updates at a 30-second interval and stops them on service termination or explicit Stop. SQLite stores timestamped categorical classifications with provider confidence percentages for up to 30 days or 10,000 latest observations; the data remains in private application storage. Query, approximate summaries and explicit erasure are available through MCP tools. This is observational data, not a fact about the user's actual movement or body orientation; counts do not establish duration. No coordinates, browsing data or app usage are stored. No collection begins on boot or install.
