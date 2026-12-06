@@ -1045,5 +1045,33 @@ export const nativeTools = [
       "destructiveHint": false,
       "openWorldHint": true
     }
+  },
+  {
+    "name": "wake_status",
+    "description": "Read Firebase wake configuration status without revealing tokens or credentials.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "wake_registration_token",
+    "description": "Retrieve this device's Firebase push registration token for explicit registration with the user's trusted gateway. Wake must be enabled locally first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
   }
 ];
