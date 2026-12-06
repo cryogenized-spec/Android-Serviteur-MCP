@@ -1,0 +1,241 @@
+package org.serviteur.android
+
+import android.Manifest
+import android.app.Activity
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.location.LocationManager
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.OpenableColumns
+import android.provider.Settings
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+
+/** Native, user-visible Android APIs; not an unrestricted cross-app or shell bridge. */
+class NativeTools(private val context: Context) {
+    companion object {
+        val names = listOf("thermal_status", "screen_status", "audio_status", "connectivity_details",
+            "camera_inventory", "location_status", "location_get", "apps_list", "app_open",
+            "settings_open", "haptic_feedback", "notifications_status", "notification_post",
+            "files_selected_metadata", "files_selected_read_text")
+        @Volatile var selectedDocument: Uri? = null
+        private const val MAX_TEXT_BYTES = 65536
+        private const val MESSAGE_CHANNEL = "serviteur_messages"
+        private const val MESSAGE_ID = 102
+    }
+
+    fun execute(tool: String, args: JSONObject): JSONObject {
+        when (tool) {
+            "app_open", "settings_open", "haptic_feedback", "notification_post" -> Unit
+            else -> require(args.length() == 0) { "Unexpected arguments" }
+        }
+        return when (tool) {
+            "thermal_status" -> thermal()
+            "screen_status" -> screen()
+            "audio_status" -> audio()
+            "connectivity_details" -> connectivity()
+            "camera_inventory" -> cameras()
+            "location_status" -> locationStatus()
+            "location_get" -> location()
+            "apps_list" -> apps()
+            "app_open" -> openApp(args)
+            "settings_open" -> openSettings(args)
+            "haptic_feedback" -> vibrate(args)
+            "notifications_status" -> notificationStatus()
+            "notification_post" -> postNotification(args)
+            "files_selected_metadata" -> documentMetadata(requireDocument())
+            "files_selected_read_text" -> readDocument()
+            else -> error("Unsupported native tool")
+        }
+    }
+    private fun foreground(): MainActivity {
+        val activity = MainActivity.visibleActivity ?: error("Open Android Serviteur first")
+        check(activity.hasWindowFocus() && !context.getSystemService(KeyguardManager::class.java).isDeviceLocked) { "Device must be unlocked and Serviteur visible" }
+        return activity
+    }
+    private fun thermal(): JSONObject {
+        val power = context.getSystemService(PowerManager::class.java)
+        return JSONObject().put("thermalStatus", if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else JSONObject.NULL)
+            .put("powerSaveMode", power.isPowerSaveMode)
+    }
+    private fun screen(): JSONObject {
+        val power = context.getSystemService(PowerManager::class.java)
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        return JSONObject().put("interactive", power.isInteractive).put("deviceLocked", keyguard.isDeviceLocked)
+            .put("screenCaptureSupported", false)
+    }
+    private fun audio(): JSONObject {
+        val manager = context.getSystemService(AudioManager::class.java)
+        val streams = JSONArray()
+        for ((name, stream) in listOf("media" to AudioManager.STREAM_MUSIC, "ring" to AudioManager.STREAM_RING,
+                "alarm" to AudioManager.STREAM_ALARM, "notification" to AudioManager.STREAM_NOTIFICATION)) {
+            streams.put(JSONObject().put("name", name).put("volume", manager.getStreamVolume(stream))
+                .put("maximum", manager.getStreamMaxVolume(stream)).put("muted", manager.isStreamMute(stream)))
+        }
+        return JSONObject().put("streams", streams).put("ringerMode", manager.ringerMode)
+    }
+    private fun connectivity(): JSONObject {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val caps = manager.getNetworkCapabilities(manager.activeNetwork)
+            ?: return JSONObject().put("connected", false)
+        return JSONObject().put("connected", true)
+            .put("estimatedDownstreamKbps", caps.linkDownstreamBandwidthKbps)
+            .put("estimatedUpstreamKbps", caps.linkUpstreamBandwidthKbps)
+            .put("metered", manager.isActiveNetworkMetered)
+            .put("validated", caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+    }
+    private fun cameras(): JSONObject {
+        val manager = context.getSystemService(CameraManager::class.java)
+        val cameras = JSONArray()
+        for (id in manager.cameraIdList) {
+            val c = manager.getCameraCharacteristics(id)
+            val facing = when(c.get(CameraCharacteristics.LENS_FACING)) {
+                CameraCharacteristics.LENS_FACING_FRONT -> "front"
+                CameraCharacteristics.LENS_FACING_BACK -> "back"
+                CameraCharacteristics.LENS_FACING_EXTERNAL -> "external"
+                else -> "unknown"
+            }
+            cameras.put(JSONObject().put("cameraId", id).put("facing", facing)
+                .put("flashAvailable", c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) ?: false)
+                .put("sensorOrientationDeg", c.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: JSONObject.NULL))
+        }
+        return JSONObject().put("cameras", cameras).put("capturesImages", false)
+    }
+    private fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    private fun locationStatus(): JSONObject {
+        val manager = context.getSystemService(LocationManager::class.java)
+        return JSONObject().put("approximateGranted", granted(Manifest.permission.ACCESS_COARSE_LOCATION))
+            .put("preciseGranted", granted(Manifest.permission.ACCESS_FINE_LOCATION))
+            .put("enabledProviders", JSONArray(manager.getProviders(true)))
+            .put("collectionMode", "foreground cached fix only")
+    }
+    private fun location(): JSONObject {
+        foreground()
+        val precise = granted(Manifest.permission.ACCESS_FINE_LOCATION)
+        check(precise || granted(Manifest.permission.ACCESS_COARSE_LOCATION)) { "Grant location permission on the phone first" }
+        val manager = context.getSystemService(LocationManager::class.java)
+        val providers = manager.getProviders(true).filter { precise || it == LocationManager.NETWORK_PROVIDER }
+        val fix = providers.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.elapsedRealtimeNanos }
+            ?: return JSONObject().put("status", "no_cached_fix")
+        val ageMs = ((SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1000000).coerceAtLeast(0)
+        return JSONObject().put("status", "cached").put("latitude", fix.latitude).put("longitude", fix.longitude)
+            .put("accuracyM", if (fix.hasAccuracy()) fix.accuracy.toDouble() else JSONObject.NULL)
+            .put("provider", fix.provider).put("ageMs", ageMs).put("timeUnixMs", fix.time)
+            .put("precisePermission", precise)
+    }
+    private fun apps(): JSONObject {
+        foreground()
+        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = context.packageManager.queryIntentActivities(query, 0)
+            .distinctBy { it.activityInfo.packageName }.sortedBy { it.activityInfo.packageName }
+        return JSONObject().put("apps", JSONArray(apps.map {
+            JSONObject().put("package", it.activityInfo.packageName)
+                .put("label", it.loadLabel(context.packageManager).toString())
+        }))
+    }
+    private fun openApp(args: JSONObject): JSONObject {
+        val activity = foreground()
+        require(args.length() == 1 && args.opt("package") is String)
+        val pkg = args.getString("package")
+        val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: error("No visible launcher activity for package")
+        activity.startActivity(launch)
+        return JSONObject().put("accepted", true).put("package", pkg).put("status", "launch_requested")
+    }
+    private fun openSettings(args: JSONObject): JSONObject {
+        val activity = foreground()
+        require(args.length() == 1 && args.opt("panel") is String)
+        val panel = args.getString("panel")
+        val intent = when(panel) {
+            "wifi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
+            "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            "network" -> Intent(Settings.ACTION_WIRELESS_SETTINGS)
+            "display" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+            "sound" -> Intent(Settings.ACTION_SOUND_SETTINGS)
+            "location" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            "battery" -> Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+            "serviteur" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
+            else -> error("Unsupported settings panel")
+        }
+        activity.startActivity(intent)
+        return JSONObject().put("accepted", true).put("panel", panel)
+    }
+    private fun vibrate(args: JSONObject): JSONObject {
+        foreground()
+        require(args.length() == 1 && args.opt("durationMs") is Number)
+        val duration = args.getLong("durationMs")
+        require(duration in 1..1000)
+        val vibrator = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(VibratorManager::class.java).defaultVibrator
+            else context.getSystemService(Vibrator::class.java)
+        check(vibrator.hasVibrator()) { "No vibration hardware" }
+        vibrator.vibrate(VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE))
+        return JSONObject().put("accepted", true).put("durationMs", duration)
+    }
+    private fun notificationStatus(): JSONObject {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        return JSONObject().put("enabled", manager.areNotificationsEnabled())
+            .put("serviteurActiveCount", manager.activeNotifications.size).put("otherAppsAccessible", false)
+    }
+    private fun postNotification(args: JSONObject): JSONObject {
+        require(args.length() == 2 && args.opt("title") is String && args.opt("message") is String)
+        val title = args.getString("title"); val message = args.getString("message")
+        require(title.isNotBlank() && title.length <= 100 && message.isNotBlank() && message.length <= 500)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        check(manager.areNotificationsEnabled()) { "Notifications disabled" }
+        manager.createNotificationChannel(NotificationChannel(MESSAGE_CHANNEL, "Serviteur messages", NotificationManager.IMPORTANCE_DEFAULT))
+        check(manager.getNotificationChannel(MESSAGE_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE)
+        manager.notify(MESSAGE_ID, Notification.Builder(context, MESSAGE_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(message)
+            .setStyle(Notification.BigTextStyle().bigText(message)).setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setAutoCancel(true).build())
+        return JSONObject().put("accepted", true)
+    }
+    private fun requireDocument(): Uri = selectedDocument ?: error("Select a document in Android Serviteur first")
+    private fun documentMetadata(uri: Uri): JSONObject {
+        val result = JSONObject().put("mimeType", context.contentResolver.getType(uri) ?: JSONObject.NULL)
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                result.put("name", cursor.getString(0) ?: JSONObject.NULL)
+                result.put("sizeBytes", if (cursor.isNull(1)) JSONObject.NULL else cursor.getLong(1))
+            }
+        }
+        return result
+    }
+    private fun readDocument(): JSONObject {
+        val uri = requireDocument()
+        val result = documentMetadata(uri)
+        val mime = result.optString("mimeType")
+        check(mime.startsWith("text/") || mime == "application/json") { "Text document required" }
+        val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(4096)
+            while (true) {
+                val n = stream.read(buf)
+                if (n < 0) break
+                check(out.size() + n <= MAX_TEXT_BYTES) { "Document exceeds text transfer size" }
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        } ?: error("Cannot open selected document")
+        val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+        return result.put("text", text).put("bytesRead", bytes.size)
+    }
+}
