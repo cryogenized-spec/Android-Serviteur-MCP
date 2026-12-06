@@ -176,7 +176,7 @@ class NativeTools(private val context: Context) {
                 val subject = field("subject", 200)
                 val body = field("body", 16384)
                 require(recipient.matches(Regex("[^\\s@,;?&#]+@[^\\s@,;?&#]+")))
-                require(subject.none { it == '\\r' || it == '\\n' })
+                require(subject.none { it == '\r' || it == '\n' })
                 Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", recipient, null))
                     .putExtra(Intent.EXTRA_EMAIL, arrayOf(recipient))
                     .putExtra(Intent.EXTRA_SUBJECT, subject).putExtra(Intent.EXTRA_TEXT, body)
