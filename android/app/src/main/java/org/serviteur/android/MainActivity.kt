@@ -24,6 +24,7 @@ class MainActivity : Activity() {
         private const val SAVE_INCOMING = 105
         private const val ACTIVITY_PERMISSION = 106
         private const val SCREEN_SHARE_REQUEST = 107
+        private const val IMPORT_FIREBASE_CONFIG = 108
     }
     private var pendingExportId: String? = null
     private lateinit var endpoint: EditText
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
             status.text = SessionService.sessionStatus + if (locationState == "idle") "" else "\nLocation: " + locationState.replace('_', ' ')
             status.append("\nActivity history: " + ActivityHistory.status().optString("state"))
             status.append("\nScreen sharing: " + ScreenCaptureService.status().optString("state"))
+            status.append("\nFCM wake: " + WakeConfig.status(applicationContext).optString("status"))
             val active = SessionService.active
             connectButton.isEnabled = !active
             disconnectButton.isEnabled = active
@@ -88,6 +90,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 disconnect()
                 try {
+                    WakeConfig.disable(applicationContext)
                     store.clear()
                     endpoint.text.clear()
                     token.text.clear()
@@ -127,6 +130,27 @@ class MainActivity : Activity() {
         panel.addView(Button(this).apply {
             text = "Stop Android screen sharing"
             setOnClickListener { ScreenCaptureService.stop(applicationContext); notice.text = "Stopping screen sharing" }
+        })
+        panel.addView(Button(this).apply {
+            text = "Import Firebase Android app configuration"
+            setOnClickListener {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/json"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },IMPORT_FIREBASE_CONFIG)
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Enable FCM connection wake"
+            setOnClickListener {
+                notice.text = runCatching { WakeConfig.enable(applicationContext).toString() }
+                    .getOrElse { "Import Firebase config and save encrypted pairing first" }
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Disable FCM connection wake"
+            setOnClickListener { notice.text = WakeConfig.disable(applicationContext).toString() }
         })
         panel.addView(Button(this).apply { text = "Open bubble level"; setOnClickListener { startActivity(Intent(this@MainActivity, LevelActivity::class.java)) } })
         panel.addView(Button(this).apply { text = "Open Serviteur browser"; setOnClickListener { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) } })
@@ -275,6 +299,18 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == IMPORT_FIREBASE_CONFIG) {
+            if (resultCode != RESULT_OK) return
+            val uri = data?.data ?: return
+            val outcome = runCatching {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readNBytes(32001) } ?: error("Cannot read configuration")
+                require(bytes.size <= 32000)
+                WakeConfig.configure(applicationContext, String(bytes,Charsets.UTF_8))
+            }
+            notice.text = outcome.fold({ "Firebase app configured: " + it.optString("projectId") },
+                { "Invalid Firebase Android config or conflicting project" })
+            return
+        }
         if (requestCode == SCREEN_SHARE_REQUEST) {
             if (resultCode != RESULT_OK || data == null || !SessionService.active) {
                 notice.text = "Screen sharing not started"; return
