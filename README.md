@@ -1,6 +1,6 @@
 # Android Serviteur MCP
 
-Native Kotlin Android companion + Cloudflare MCP gateway. The current implementation provides a user-started, authenticated WebSocket session with ten read-only device and sensor tools plus six embedded-browser tools.
+Native Kotlin Android companion + Cloudflare MCP gateway. The current implementation provides a user-started, authenticated WebSocket session with 37 MCP tools across diagnostics, sensors, browser navigation, native Android operations and local Markdown vault access.
 
 ## Build
 - Android: JDK 17, Android SDK 37.2, Gradle 9.6.0 (AGP 9.5.3; built-in Kotlin with KGP 2.4.20). Run `cd android && gradle :app:assembleDebug`. CI also builds an APK.
@@ -18,3 +18,6 @@ The ten tools are device_status, battery_status, network_status, storage_status,
 
 ## Embedded browser
 Open Serviteur browser from the Android home screen. It uses pinned GeckoView 161.0.20261130185826 with an independent app profile. With the foreground device session connected and the browser visible, MCP exposes browser_status, browser_navigate (HTTPS URL), browser_back, browser_forward, browser_reload and browser_stop. Navigation acceptance is not proof of page load; poll browser_status if needed. Query and fragment are omitted from returned page URLs. DOM, tabs, screenshot, form actions and background browsing are not yet implemented.
+
+## Obsidian vault
+Select an existing vault folder in the Android app during an active session. Six vault tools support browsing directories, reading and creating Markdown, creating folders, and updating Markdown using the SHA-256 revision returned by a prior read. The folder remains yours and Obsidian can read the same files. Clear the shared vault or disconnect to end remote access. Cloud mirroring and attachment transfers are not implemented yet.
