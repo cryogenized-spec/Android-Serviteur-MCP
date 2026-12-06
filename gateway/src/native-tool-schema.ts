@@ -403,5 +403,34 @@ export const nativeTools = [
       "destructiveHint": false,
       "openWorldHint": true
     }
+  },
+  {
+    "name": "files_selected_read_chunk",
+    "description": "Read a byte range from the document explicitly selected by the user, if its provider supports seeking. Returns base64, SHA-256, offsets and end-of-file status.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1073741824
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        }
+      },
+      "required": [
+        "offset",
+        "length"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
   }
 ];
