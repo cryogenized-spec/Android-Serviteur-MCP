@@ -909,5 +909,113 @@ export const nativeTools = [
       "destructiveHint": false,
       "openWorldHint": true
     }
+  },
+  {
+    "name": "activity_start",
+    "description": "Start locally authorized motion recognition while Serviteur is visible. Requires Android physical activity permission.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "activity_stop",
+    "description": "Stop the current user-started motion history subscription.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "activity_status",
+    "description": "Read local activity recognition state and last observation time.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "history_get",
+    "description": "Read local motion-classification observations from the specified Unix millisecond timestamp.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sinceUnixMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999999999999
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "sinceUnixMs",
+        "limit"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "history_summary",
+    "description": "Summarise locally recorded motion classifications, without interpreting sample counts as durations.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sinceUnixMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999999999999
+        }
+      },
+      "required": [
+        "sinceUnixMs"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "history_clear",
+    "description": "Delete locally recorded motion classifications on this device.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
   }
 ];
