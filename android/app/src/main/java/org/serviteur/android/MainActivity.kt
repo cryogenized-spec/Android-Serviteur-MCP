@@ -91,6 +91,7 @@ class MainActivity : Activity() {
                 } catch (_: Exception) { notice.text = "Could not completely remove saved pairing" }
             }
         })
+        panel.addView(Button(this).apply { text = "Open bubble level"; setOnClickListener { startActivity(Intent(this@MainActivity, LevelActivity::class.java)) } })
         panel.addView(Button(this).apply { text = "Open Serviteur browser"; setOnClickListener { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) } })
         panel.addView(Button(this).apply {
             text = "Enable location access (while using Serviteur)"
