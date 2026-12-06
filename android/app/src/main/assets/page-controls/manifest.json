@@ -1,0 +1,27 @@
+{
+  "manifest_version": 2,
+  "name": "Serviteur page controls",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "page-controls@serviteur.local"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "all_frames": false,
+      "run_at": "document_idle"
+    }
+  ]
+}
