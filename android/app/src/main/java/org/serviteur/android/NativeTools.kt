@@ -37,7 +37,8 @@ class NativeTools(private val context: Context) {
             "files_selected_metadata", "files_selected_read_text", "files_selected_read_chunk",
             "activity_start", "activity_stop", "activity_status", "history_get", "history_summary", "history_clear",
             "screen_share_status", "screen_share_snapshot", "wake_status", "wake_registration_token",
-            "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map")
+            "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map",
+            "screen_control_status", "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll")
         @Volatile var selectedDocument: Uri? = null
         private const val MAX_TEXT_BYTES = 65536
         private const val MESSAGE_CHANNEL = "serviteur_messages"
@@ -46,7 +47,7 @@ class NativeTools(private val context: Context) {
 
     fun execute(tool: String, args: JSONObject): JSONObject {
         when (tool) {
-            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh", "app_share_text", "app_compose_email", "app_view_url", "history_get", "history_summary", "app_dial", "app_sms_draft", "app_open_map" -> Unit
+            "app_open", "settings_open", "haptic_feedback", "notification_post", "files_selected_read_chunk", "location_refresh", "app_share_text", "app_compose_email", "app_view_url", "history_get", "history_summary", "app_dial", "app_sms_draft", "app_open_map", "screen_control_click", "screen_control_fill", "screen_control_scroll" -> Unit
             else -> require(args.length() == 0) { "Unexpected arguments" }
         }
         return when (tool) {
@@ -70,6 +71,8 @@ class NativeTools(private val context: Context) {
             "wake_status" -> WakeConfig.status(context)
             "wake_registration_token" -> { foreground(); JSONObject().put("token",WakeConfig.registrationToken(context)) }
             "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map" -> appIntegration(tool,args)
+            "screen_control_status" -> ServiteurAccessibilityService.status(context)
+            "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll" -> ServiteurAccessibilityService.execute(tool,args)
             "apps_list" -> apps()
             "app_open" -> openApp(args)
             "app_share_text", "app_compose_email", "app_view_url" -> appIntent(tool, args)
