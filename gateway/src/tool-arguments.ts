@@ -14,7 +14,11 @@ export function validateArgs(tool: string, args: unknown): args is Record<string
   const integerIn = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
   const pageGeneration = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
   const pageElement = (v: unknown): v is string => typeof v === "string" && /^[1-9][0-9]{0,2}$/.test(v);
+  const phoneNumber = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 32 && /^[+0-9() .-]+$/.test(v);
   switch (tool) {
+    case "app_dial": return only("number") && phoneNumber(a.number);
+    case "app_sms_draft": return only("number","text") && phoneNumber(a.number) && typeof a.text === "string" && a.text.length <= 2000;
+    case "app_open_map": return only("latitude","longitude") && typeof a.latitude === "number" && Number.isFinite(a.latitude) && a.latitude >= -90 && a.latitude <= 90 && typeof a.longitude === "number" && Number.isFinite(a.longitude) && a.longitude >= -180 && a.longitude <= 180;
     case "browser_tab_select":
     case "browser_tab_close": return only("index") && integerIn(a.index,0,999);
     case "history_get": return only("sinceUnixMs","limit") && integerIn(a.sinceUnixMs,0,9999999999999) && integerIn(a.limit,1,200);
