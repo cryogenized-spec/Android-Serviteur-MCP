@@ -128,7 +128,8 @@ class BrowserActivity : Activity() {
                 session.webExtensionController.setMessageDelegate(extension, object : WebExtension.MessageDelegate {
                     override fun onConnect(port: WebExtension.Port) {
                         if (port.sender.session !== session || !port.sender.isTopLevel || !validUrl(port.sender.url)) return
-                        pagePort = port
+                        pagePorts[session] = port
+                        if (this@BrowserActivity.session === session) pagePort = port
                         port.setDelegate(object : WebExtension.PortDelegate {
                             override fun onPortMessage(message: Any, port: WebExtension.Port) {
                                 val p = pendingPage ?: return
@@ -143,6 +144,7 @@ class BrowserActivity : Activity() {
                                 else p.result.complete(value)
                             }
                             override fun onDisconnect(port: WebExtension.Port) {
+                                if (pagePorts[session] === port) pagePorts.remove(session)
                                 if (pagePort === port) { pagePort = null; revokePage() }
                             }
                         })
@@ -154,7 +156,72 @@ class BrowserActivity : Activity() {
             { _ -> if (!isDestroyed) status.text = "Page extension unavailable; basic browser still works" }
         )
     }
-    private val session = GeckoSession()
+    private data class BrowserTab(
+        val session: GeckoSession,
+        var url: String? = null,
+        var label: String = "",
+        var loading: Boolean = false,
+        var lastSuccess: Boolean? = null,
+        var back: Boolean = false,
+        var forward: Boolean = false
+    )
+    private var session = GeckoSession()
+    private val tabs = mutableListOf<BrowserTab>()
+    private val pagePorts = mutableMapOf<GeckoSession,WebExtension.Port>()
+    private var activeTab = 0
+    private fun tab(session: GeckoSession): BrowserTab? = tabs.firstOrNull { it.session === session }
+    private fun selectTab(index: Int): JSONObject {
+        require(index in tabs.indices)
+        if (index == activeTab) return tabSummary()
+        revokePage()
+        tabs[activeTab].apply {
+            url=location; label=title; loading=this@BrowserActivity.loading
+            lastSuccess=lastLoadSuccess; back=canBack; forward=canForward
+        }
+        view.releaseSession()
+        activeTab = index
+        val target = tabs[index]
+        session = target.session
+        location = target.url; title=target.label; loading=target.loading
+        lastLoadSuccess=target.lastSuccess; canBack=target.back; canForward=target.forward
+        pagePort=pagePorts[session]
+        address.setText(location.orEmpty())
+        status.text = if (loading) "Loading..." else title.ifBlank { "Tab " + (index+1) }
+        view.setSession(session)
+        return tabSummary()
+    }
+    private fun newTab(): JSONObject {
+        val engine = runtime ?: error("Browser runtime not initialized")
+        val next = GeckoSession()
+        tabs.add(BrowserTab(next))
+        selectTab(tabs.lastIndex)
+        configureSession(next)
+        next.open(engine)
+        installPageBridge(engine)
+        next.loadUri("about:blank")
+        return tabSummary()
+    }
+    private fun closeTab(index: Int): JSONObject {
+        require(index in tabs.indices)
+        if (tabs.size == 1) {
+            revokePage()
+            session.loadUri("about:blank")
+            return tabSummary()
+        }
+        val target = tabs[index]
+        if (index == activeTab) selectTab(if (index == tabs.lastIndex) index-1 else index+1)
+        tabs.remove(target)
+        if (index < activeTab) activeTab--
+        pagePorts.remove(target.session)
+        if (target.session.isOpen) target.session.close()
+        return tabSummary()
+    }
+    private fun tabSummary(): JSONObject = JSONObject()
+        .put("activeTab",activeTab).put("tabs",org.json.JSONArray(tabs.mapIndexed { i,t ->
+            JSONObject().put("index",i).put("title",t.label)
+                .put("url",displayUrl(t.url) ?: JSONObject.NULL)
+                .put("active",i == activeTab)
+        }))
     private var pendingUpload: Pair<GeckoSession.PromptDelegate.FilePrompt, GeckoResult<GeckoSession.PromptDelegate.PromptResponse>>? = null
     private val FILE_PICKER = 601
     private lateinit var view: GeckoView
@@ -190,6 +257,16 @@ class BrowserActivity : Activity() {
         actions.addView(Button(this).apply { text = "Close"; setOnClickListener { finish() } })
         panel.addView(controls)
         panel.addView(actions)
+        val tabActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tabActions.addView(Button(this).apply { text = "New tab"; setOnClickListener { newTab() } })
+        tabActions.addView(Button(this).apply { text = "Prev"; setOnClickListener {
+            if (activeTab > 0) selectTab(activeTab-1)
+        } })
+        tabActions.addView(Button(this).apply { text = "Next"; setOnClickListener {
+            if (activeTab < tabs.lastIndex) selectTab(activeTab+1)
+        } })
+        tabActions.addView(Button(this).apply { text = "Close tab"; setOnClickListener { closeTab(activeTab) } })
+        panel.addView(tabActions)
         panel.addView(status)
         sharePage = CheckBox(this).apply {
             text = "Allow AI to inspect and interact with this page"
@@ -207,12 +284,22 @@ class BrowserActivity : Activity() {
         view = GeckoView(this)
         panel.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(panel)
-        session.setContentDelegate(object : GeckoSession.ContentDelegate {
+        tabs.add(BrowserTab(session))
+        configureSession(session)
+        val engine = runtime ?: GeckoRuntime.create(applicationContext).also { runtime = it }
+        session.open(engine)
+        installPageBridge(engine)
+        view.setSession(session)
+        session.loadUri("about:blank")
+    }
+    private fun configureSession(target: GeckoSession) {
+        target.setContentDelegate(object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, newTitle: String?) {
-                title = newTitle.orEmpty()
+                tab(session)?.label = newTitle.orEmpty()
+                if (session === this@BrowserActivity.session) title = newTitle.orEmpty()
             }
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
-                if (!hasWindowFocus() || !validUrl(response.uri)) {
+                if (session !== this@BrowserActivity.session || !hasWindowFocus() || !validUrl(response.uri)) {
                     status.text = "Download URL unavailable or browser not visible"
                     return
                 }
@@ -232,12 +319,12 @@ class BrowserActivity : Activity() {
                 }
             }
         })
-        session.setPromptDelegate(object : GeckoSession.PromptDelegate {
+        target.setPromptDelegate(object : GeckoSession.PromptDelegate {
             override fun onFilePrompt(
                 session: GeckoSession,
                 prompt: GeckoSession.PromptDelegate.FilePrompt
             ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
-                if (!hasWindowFocus() || pendingUpload != null) return GeckoResult.fromValue(prompt.dismiss())
+                if (session !== this@BrowserActivity.session || !hasWindowFocus() || pendingUpload != null) return GeckoResult.fromValue(prompt.dismiss())
                 val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
                 pendingUpload = prompt to result
                 try {
@@ -256,37 +343,47 @@ class BrowserActivity : Activity() {
                 return result
             }
         })
-        session.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
-            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { canBack = canGoBack }
-            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { canForward = canGoForward }
+        target.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+                tab(session)?.back = canGoBack
+                if (session === this@BrowserActivity.session) this@BrowserActivity.canBack = canGoBack
+            }
+            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
+                tab(session)?.forward = canGoForward
+                if (session === this@BrowserActivity.session) this@BrowserActivity.canForward = canGoForward
+            }
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny> {
                 return GeckoResult.fromValue(if (validUrl(request.uri) || request.uri == "about:blank") AllowOrDeny.ALLOW else AllowOrDeny.DENY)
             }
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
-                if (location != url) revokePage()
-                location = url
-                if (!address.hasFocus()) address.setText(url.orEmpty())
+                tab(session)?.url = url
+                if (session === this@BrowserActivity.session) {
+                    if (location != url) revokePage()
+                    location = url
+                    if (!address.hasFocus()) address.setText(url.orEmpty())
+                }
             }
         })
-        session.setProgressDelegate(object : GeckoSession.ProgressDelegate {
+        target.setProgressDelegate(object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
-                revokePage()
-                loading = true
-                lastLoadSuccess = null
-                title = ""
-                status.text = "Loading…"
+                tab(session)?.apply { loading = true; lastSuccess = null; label = "" }
+                if (session === this@BrowserActivity.session) {
+                    revokePage()
+                    loading = true
+                    lastLoadSuccess = null
+                    title = ""
+                    status.text = "Loading…"
+                }
             }
             override fun onPageStop(session: GeckoSession, success: Boolean) {
-                loading = false
-                lastLoadSuccess = success
-                status.text = if (success) "Page loaded" else "Page load failed"
+                tab(session)?.apply { loading = false; lastSuccess = success }
+                if (session === this@BrowserActivity.session) {
+                    loading = false
+                    lastLoadSuccess = success
+                    status.text = if (success) "Page loaded" else "Page load failed"
+                }
             }
         })
-        val engine = runtime ?: GeckoRuntime.create(applicationContext).also { runtime = it }
-        session.open(engine)
-        installPageBridge(engine)
-        view.setSession(session)
-        session.loadUri("about:blank")
     }
     private fun navigate(url: String) {
         require(validUrl(url)) { "Only HTTPS browser navigation is supported" }
@@ -301,7 +398,15 @@ class BrowserActivity : Activity() {
         .put("canGoBack", canBack).put("canGoForward", canForward)
         .put("visible", true).put("urlQueryAndFragmentOmitted", true)
         .put("pageBridgeReady", extensionReady && pagePort != null).put("pageSharing", pageSharing)
+        .put("activeTab",activeTab).put("tabCount",tabs.size)
     private fun executeVisible(tool: String, args: JSONObject): JSONObject {
+        if (tool == "browser_tabs_list") { require(args.length() == 0); return tabSummary() }
+        if (tool == "browser_tab_new") { require(args.length() == 0); return newTab() }
+        if (tool == "browser_tab_select" || tool == "browser_tab_close") {
+            require(args.length() == 1 && args.opt("index") is Int)
+            val index = args.getInt("index")
+            return if (tool == "browser_tab_select") selectTab(index) else closeTab(index)
+        }
         if (tool == "browser_navigate") {
             require(args.length() == 1 && args.opt("url") is String)
             navigate(args.getString("url"))
@@ -355,7 +460,8 @@ class BrowserActivity : Activity() {
         revokePage()
         if (visibleBrowser === this) visibleBrowser = null
         if (::view.isInitialized) view.releaseSession()
-        if (session.isOpen) session.close()
+        for (t in tabs.toList()) if (t.session.isOpen) t.session.close()
+        tabs.clear()
         super.onDestroy()
     }
 }
