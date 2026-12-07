@@ -83,7 +83,7 @@ class BrowserActivity : Activity() {
                     check(SessionService.active && browser.hasWindowFocus() && browser.pageSharing)
                     val port = browser.pagePort ?: error("Page extension not connected; reload the page")
                     val url = browser.location ?: error("No page")
-                    check(validUrl(url) && port.sender.url == url && !browser.loading)
+                    check(validUrl(url) && sameOrigin(port.sender.url, url) && !browser.loading)
                     val id = UUID.randomUUID().toString()
                     check(browser.pendingPage == null)
                     browser.pendingPage = PendingPage(id, result, port, url)
@@ -103,6 +103,15 @@ class BrowserActivity : Activity() {
             val parsed = URI(url)
             parsed.scheme.equals("https", true) && !parsed.host.isNullOrBlank() &&
                 parsed.rawUserInfo == null
+        }.getOrDefault(false)
+        /** The native sender URL may be a pre-pushState snapshot of the same document.
+         * The content script also checks the actual current location on each command. */
+        private fun sameOrigin(senderUrl: String, currentUrl: String): Boolean = runCatching {
+            val a = URI(senderUrl)
+            val b = URI(currentUrl)
+            validUrl(senderUrl) && validUrl(currentUrl) &&
+                a.scheme.equals(b.scheme, ignoreCase = true) &&
+                a.host.equals(b.host, ignoreCase = true) && a.port == b.port
         }.getOrDefault(false)
         private fun displayUrl(url: String?): String? = runCatching {
             val parsed = URI(url ?: return null)
@@ -135,7 +144,7 @@ class BrowserActivity : Activity() {
                                 val p = pendingPage ?: return
                                 if (p.port !== port || message !is JSONObject || message.optString("id") != p.id) return
                                 pendingPage = null
-                                if (!SessionService.active || visibleBrowser !== this@BrowserActivity || !hasWindowFocus() || !pageSharing || location != p.url || port.sender.url != p.url) {
+                                if (!SessionService.active || visibleBrowser !== this@BrowserActivity || !hasWindowFocus() || !pageSharing || location != p.url || !sameOrigin(port.sender.url, p.url)) {
                                     p.result.completeExceptionally(IllegalStateException("Page changed or sharing ended"))
                                     return
                                 }
