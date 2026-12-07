@@ -8,13 +8,29 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
+import java.util.concurrent.atomic.AtomicLong
 
 /** Markdown vault selected by the owner through Android's system folder picker. */
 class VaultTools(private val context: Context) {
     companion object {
         val names = listOf("vault_status", "vault_list", "vault_read", "vault_create", "vault_update", "vault_mkdir")
+        private val sharingGeneration = AtomicLong(0L)
         @Volatile var tree: Uri? = null
+            set(value) {
+                field = value
+                sharingGeneration.incrementAndGet()
+            }
         @Volatile var writable = false
+            set(value) {
+                field = value
+                sharingGeneration.incrementAndGet()
+            }
+        private fun authorized(epoch: Long, expectedTree: Uri, forWrite: Boolean = true) {
+            check(SessionService.active && tree == expectedTree &&
+                sharingGeneration.get() == epoch && (!forWrite || writable)) {
+                "Vault sharing changed or ended"
+            }
+        }
         private const val MAX_BYTES = 65536
     }
     private val resolver = context.contentResolver
@@ -80,9 +96,15 @@ class VaultTools(private val context: Context) {
     private fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun decode(bytes: ByteArray): String = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
         .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-    private fun write(uri: Uri, bytes: ByteArray) {
-        resolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("Cannot write note")
+    private fun write(uri: Uri, bytes: ByteArray, authorize: () -> Unit) {
+        authorize()
+        resolver.openOutputStream(uri, "wt")?.use {
+            authorize()
+            it.write(bytes)
+        } ?: error("Cannot write note")
+        authorize()
         check(read(uri).contentEquals(bytes)) { "Write verification failed" }
+        authorize()
     }
     @Synchronized fun execute(tool: String, args: JSONObject): JSONObject {
         if (tool == "vault_status") {
@@ -91,6 +113,10 @@ class VaultTools(private val context: Context) {
                 .put("scope", "selected directory tree").put("maxNoteBytes", MAX_BYTES)
         }
         check(SessionService.active) { "No active session" }
+        val sharedTree = tree ?: error("Vault not shared")
+        val epoch = sharingGeneration.get()
+        val authorizeWrite = { authorized(epoch, sharedTree) }
+        authorized(epoch, sharedTree, false)
         require(args.opt("path") is String)
         val path = args.getString("path")
         val segments = parts(path)
@@ -108,9 +134,11 @@ class VaultTools(private val context: Context) {
             check(writable)
             val parent = folder(segments.dropLast(1))
             check(lookup(parent, segments.last()) == null) { "Path exists" }
+            authorizeWrite()
             val created = DocumentsContract.createDocument(resolver, parent, directoryMime, segments.last()) ?: error("Cannot create directory")
             val actual = lookup(parent, segments.last())
             check(actual?.uri == created || actual != null && actual.mime == directoryMime) { "Provider changed folder name" }
+            authorizeWrite()
             return JSONObject().put("path", path).put("created", true)
         }
         markdown(segments)
@@ -120,6 +148,7 @@ class VaultTools(private val context: Context) {
             require(args.length() == 1)
             check(entry != null && entry.mime != directoryMime) { "Note not found" }
             val bytes = read(entry.uri)
+            authorized(epoch, sharedTree, false)
             return JSONObject().put("path", path).put("text", decode(bytes)).put("sha256", hash(bytes)).put("bytes", bytes.size)
         }
         check(writable) { "Vault is read-only" }
@@ -129,21 +158,24 @@ class VaultTools(private val context: Context) {
         if (tool == "vault_create") {
             require(args.length() == 2)
             check(entry == null) { "Note already exists" }
+            authorizeWrite()
             val uri = DocumentsContract.createDocument(resolver, parent, "text/markdown", segments.last()) ?: error("Cannot create note")
             val actual = lookup(parent, segments.last())
             check(actual?.uri == uri) { "Provider changed note name" }
-            write(uri, bytes)
+            write(uri, bytes, authorizeWrite)
         } else if (tool == "vault_update") {
             require(args.length() == 3 && args.opt("expectedSha256") is String)
             check(entry != null && entry.mime != directoryMime) { "Note not found" }
             val old = read(entry.uri)
+            authorizeWrite()
             check(hash(old) == args.getString("expectedSha256")) { "Revision conflict; read the note again" }
-            try { write(entry.uri, bytes) } catch (e: Exception) {
-                // Best-effort recovery; SAF providers do not promise atomic replacement.
-                runCatching { write(entry.uri, old) }
+            try { write(entry.uri, bytes, authorizeWrite) } catch (e: Exception) {
+                // Never restore a stale note after the user revoked sharing.
+                runCatching { authorizeWrite(); write(entry.uri, old, authorizeWrite) }
                 throw e
             }
         } else error("Unknown vault tool")
+        authorizeWrite()
         return JSONObject().put("path", path).put("sha256", hash(bytes)).put("bytes", bytes.size).put("verified", true)
     }
 }
