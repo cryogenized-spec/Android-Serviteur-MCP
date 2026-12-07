@@ -27,6 +27,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
+import java.util.concurrent.atomic.AtomicLong
 
 /** Native, user-visible Android APIs; not an unrestricted cross-app or shell bridge. */
 class NativeTools(private val context: Context) {
@@ -40,7 +41,14 @@ class NativeTools(private val context: Context) {
             "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map",
             "screen_control_status", "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll",
             "history_record_orientation", "history_record_location", "history_mark", "history_settings", "history_set_retention")
+        private val documentGeneration = AtomicLong(0L)
         @Volatile var selectedDocument: Uri? = null
+            set(value) {
+                field = value
+                documentGeneration.incrementAndGet()
+            }
+        private fun documentAuthorized(uri: Uri, generation: Long): Boolean =
+            SessionService.active && selectedDocument == uri && documentGeneration.get() == generation
         private const val MAX_TEXT_BYTES = 65536
         private const val MESSAGE_CHANNEL = "serviteur_messages"
         private const val MESSAGE_ID = 102
@@ -404,6 +412,8 @@ class NativeTools(private val context: Context) {
     }
     private fun readDocument(): JSONObject {
         val uri = requireDocument()
+        val generation = documentGeneration.get()
+        check(documentAuthorized(uri, generation)) { "Document sharing ended" }
         val result = documentMetadata(uri)
         val mime = result.optString("mimeType")
         check(mime.startsWith("text/") || mime == "application/json") { "Text document required" }
@@ -411,8 +421,10 @@ class NativeTools(private val context: Context) {
             val out = java.io.ByteArrayOutputStream()
             val buf = ByteArray(4096)
             while (true) {
+                check(documentAuthorized(uri, generation)) { "Document sharing ended" }
                 val n = stream.read(buf)
                 if (n < 0) break
+                check(documentAuthorized(uri, generation)) { "Document sharing ended" }
                 check(out.size() + n <= MAX_TEXT_BYTES) { "Document exceeds text transfer size" }
                 out.write(buf, 0, n)
             }
@@ -420,6 +432,7 @@ class NativeTools(private val context: Context) {
         } ?: error("Cannot open selected document")
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+        check(documentAuthorized(uri, generation)) { "Document sharing ended" }
         return result.put("text", text).put("bytesRead", bytes.size)
     }
 }
