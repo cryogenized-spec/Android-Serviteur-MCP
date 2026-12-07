@@ -57,7 +57,7 @@ function setup() {
     "Request", "crypto", "setTimeout", "clearTimeout", js + "\nreturn DeviceSession;"
   );
   const DeviceSession = factory(
-    FakeDurableObject, [], () => true, () => { throw Error("No real FCM sends in tests"); },
+    FakeDurableObject, [{ name: "wake_registration_token" }], () => true, () => { throw Error("No real FCM sends in tests"); },
     fakePair, FakeResponse, Request, globalThis.crypto, setTimeout, clearTimeout
   );
   const obj = new DeviceSession({ storage }, {});
