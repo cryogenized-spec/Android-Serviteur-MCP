@@ -154,6 +154,19 @@ class MainActivity : Activity() {
             setOnClickListener { notice.text = WakeConfig.disable(applicationContext).toString() }
         })
         panel.addView(Button(this).apply {
+            text = "Reset Firebase configuration (wake must be disabled)"
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Reset Firebase client configuration?")
+                    .setMessage("Only Firebase wake settings will be reset. Saved pairing and local activity history will be preserved. Disable FCM wake first.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Reset") { _, _ ->
+                        notice.text = runCatching { WakeConfig.resetConfiguration(applicationContext).toString() }
+                            .getOrElse { "Disable FCM wake before resetting configuration" }
+                    }.show()
+            }
+        })
+        panel.addView(Button(this).apply {
             text = "Open Android Accessibility settings"
             setOnClickListener {
                 startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))

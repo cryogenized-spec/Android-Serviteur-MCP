@@ -305,9 +305,51 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 type Pending = { resolve: (response: Response) => void; timer: ReturnType<typeof setTimeout> };
+type Queued = { tool: string; args: unknown; resolve: (response: Response) => void; queuedAt: number };
 export class DeviceSession extends DurableObject<Env> {
   private socket?: WebSocket;
   private pending = new Map<string, Pending>();
+  private queue: Queued[] = [];
+
+  /** Android currently executes WebSocket commands serially; dispatch only one at a time. */
+  private dispatchNext() {
+    const ws = this.socket;
+    if (!ws || this.pending.size > 0) return;
+    while (this.queue.length) {
+      const work = this.queue.shift()!;
+      if (Date.now() - work.queuedAt > 30000) {
+        work.resolve(json({ error: "Request expired before device dispatch" }, 504));
+        continue;
+      }
+      const id = crypto.randomUUID();
+      const timer = setTimeout(() => {
+        if (!this.pending.has(id)) return;
+        // A timed-out operation cannot be safely assumed cancelled on Android.
+        // Terminate the session and do not dispatch any later queued mutations.
+        try { ws.close(1011, "Device request timed out"); } catch {}
+        this.endSession(ws, "Device response timed out", 504);
+      }, 8000);
+      this.pending.set(id, { resolve: work.resolve, timer });
+      try { ws.send(JSON.stringify({ id, tool: work.tool, arguments: work.args })); }
+      catch {
+        try { ws.close(1011, "Dispatch failed"); } catch {}
+        this.endSession(ws, "Device unavailable", 503);
+      }
+      return;
+    }
+  }
+
+  private endSession(socket: WebSocket, message: string, status: number) {
+    if (this.socket !== socket) return;
+    this.socket = undefined;
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer);
+      p.resolve(json({ error: message }, status));
+    }
+    this.pending.clear();
+    for (const item of this.queue.splice(0)) item.resolve(json({ error: message }, status));
+  }
+
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === "/device" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
@@ -325,16 +367,19 @@ export class DeviceSession extends DurableObject<Env> {
           clearTimeout(pending.timer);
           this.pending.delete(message.id);
           pending.resolve(message.error ? json({ error: String(message.error) }, 422) : json(message.result));
+          this.dispatchNext();
         } catch { /* Ignore invalid replies. */ }
       });
-      const disconnected = () => {
-        if (this.socket !== server) return;
-        this.socket = undefined;
-        for (const p of this.pending.values()) { clearTimeout(p.timer); p.resolve(json({ error: "Device disconnected" }, 503)); }
-        this.pending.clear();
-      };
-      server.addEventListener("close", disconnected);
-      server.addEventListener("error", disconnected);
+      const disconnected = () => this.endSession(server, "Device disconnected", 503);
+      server.addEventListener("close", () => {
+        // Explicit close reply for compatibility_date 2025-06-01.
+        try { server.close(); } catch {}
+        disconnected();
+      });
+      server.addEventListener("error", () => {
+        try { server.close(1011, "Transport error"); } catch {}
+        disconnected();
+      });
       return new Response(null, { status: 101, webSocket: client });
     }
     if (path === "/gateway-status" && request.method === "GET") {
@@ -346,11 +391,16 @@ export class DeviceSession extends DurableObject<Env> {
       return token ? json({ token }) : json({ error: "Not registered" }, 404);
     }
     if (path === "/gateway-forget" && request.method === "POST") {
-      await this.ctx.storage.delete("fcmRegistrationToken");
+      await this.ctx.storage.transaction(async txn => {
+        const version = (await txn.get<number>("fcmGeneration")) ?? 0;
+        await txn.put("fcmGeneration", version + 1);
+        await txn.delete("fcmRegistrationToken");
+      });
       return json({ wakeRegistered: false });
     }
     if (path === "/gateway-register" && request.method === "POST") {
       if (!this.socket) return json({ error: "Device must first connect and enable FCM" }, 503);
+      const startedAt = (await this.ctx.storage.get<number>("fcmGeneration")) ?? 0;
       const response = await this.fetch(new Request("https://internal/run", {
         method: "POST", body: JSON.stringify({ tool: "wake_registration_token", arguments: {} })
       }));
@@ -359,8 +409,14 @@ export class DeviceSession extends DurableObject<Env> {
       if (typeof payload.token !== "string" || payload.token.length < 50 || payload.token.length > 4096) {
         return json({ error: "FCM wake not yet registered in Android" }, 422);
       }
-      await this.ctx.storage.put("fcmRegistrationToken", payload.token);
-      return json({ wakeRegistered: true });
+      const registered = await this.ctx.storage.transaction(async txn => {
+        const version = (await txn.get<number>("fcmGeneration")) ?? 0;
+        if (version !== startedAt) return false;
+        await txn.put("fcmRegistrationToken", payload.token);
+        return true;
+      });
+      return registered ? json({ wakeRegistered: true }) :
+        json({ error: "Registration cancelled by a later Forget request" }, 409);
     }
     if (path !== "/run" || request.method !== "POST") return new Response("Not found", { status: 404 });
     const { tool, arguments: args } = await request.json() as { tool: string; arguments: unknown };
@@ -368,12 +424,10 @@ export class DeviceSession extends DurableObject<Env> {
     if (!validateArgs(tool, args)) return json({ error: "Invalid arguments" }, 400);
     const ws = this.socket;
     if (!ws) return json({ error: "Device is offline; open Android Serviteur and connect." }, 503);
+    if (this.queue.length >= 32) return json({ error: "Device queue full; retry when current requests finish" }, 503);
     return new Promise<Response>(resolve => {
-      const id = crypto.randomUUID();
-      const timer = setTimeout(() => { this.pending.delete(id); resolve(json({ error: "Device response timeout" }, 504)); }, 8000);
-      this.pending.set(id, { resolve, timer });
-      try { ws.send(JSON.stringify({ id, tool, arguments: args })); }
-      catch { clearTimeout(timer); this.pending.delete(id); resolve(json({ error: "Device unavailable" }, 503)); }
+      this.queue.push({ tool, args, resolve, queuedAt: Date.now() });
+      this.dispatchNext();
     });
   }
 }

@@ -2,7 +2,28 @@
 // No network requests, credential collection, arbitrary script execution or background export.
 (() => {
   if (window.top !== window || location.protocol !== "https:") return;
-  const port = browser.runtime.connectNative("serviteurPage");
+  let port = null;
+  let boundUrl = location.href;
+  // Same-document navigation does not reload content scripts. Re-establish
+  // the native port so its sender URL reflects the new visible location.
+  function reconnect() {
+    const previous = port;
+    port = null;
+    if (previous) try { previous.disconnect(); } catch (_) {}
+    elements.clear();
+    generation = "";
+    boundUrl = location.href;
+    const current = browser.runtime.connectNative("serviteurPage");
+    port = current;
+    current.onMessage.addListener(message => handleMessage(current, message));
+  }
+  function refreshUrl() {
+    if (location.href !== boundUrl) reconnect();
+  }
+  addEventListener("hashchange", refreshUrl);
+  addEventListener("popstate", refreshUrl);
+  // pushState/replaceState have no native navigation event.
+  setInterval(refreshUrl, 400);
   let elements = new Map();
   let generation = "";
   const norm = (s, n = 180) => String(s || "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -34,7 +55,8 @@
     const headings = Array.from(document.querySelectorAll("h1,h2,h3")).filter(visible).slice(0,30).map(e=>norm(e.innerText));
     return {generation,headings,items,viewport:{width:innerWidth,height:innerHeight}};
   }
-  port.onMessage.addListener(m => {
+  function handleMessage(current, m) {
+    if (port !== current || location.href !== boundUrl) return;
     if (!m || typeof m.id !== "string") return;
     try {
       if (m.url !== location.href || document.visibilityState !== "visible") throw Error("Page changed or hidden");
@@ -55,7 +77,8 @@
         } else throw Error("Unsupported element action");
         elements.clear(); generation = "";
       }
-      port.postMessage({id:m.id,result});
-    } catch (_) { port.postMessage({id:m.id,error:"Page or element unavailable; inspect again"}); }
-  });
+      current.postMessage({id:m.id,result});
+    } catch (_) { current.postMessage({id:m.id,error:"Page or element unavailable; inspect again"}); }
+  }
+  reconnect();
 })();

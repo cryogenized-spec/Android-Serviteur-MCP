@@ -1,5 +1,6 @@
 package org.serviteur.android
 
+import android.Manifest
 import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,6 +9,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -78,6 +80,13 @@ class SessionService : Service() {
         }
     }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
+    /** FCM may start this service directly; MainActivity checks are not sufficient. */
+    private fun sessionNotificationAvailable(): Boolean =
+        (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+        notifications.areNotificationsEnabled() &&
+        notifications.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -99,6 +108,11 @@ class SessionService : Service() {
             return START_NOT_STICKY
         }
         if (active) return START_NOT_STICKY
+        if (!sessionNotificationAvailable()) {
+            sessionStatus = "Notifications disabled; session not started"
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val pairing = Pairing(intent.getStringExtra("endpoint").orEmpty(), intent.getStringExtra("token").orEmpty())
         active = true
         sessionStatus = "Connecting…"
@@ -115,6 +129,7 @@ class SessionService : Service() {
 
     private fun connectSocket(pairing: Pairing) {
         check(active && currentPairing === pairing && socket == null)
+        check(sessionNotificationAvailable()) { "Visible session notification is required" }
         val request = Request.Builder().url(pairing.endpoint).header("Authorization", "Bearer " + pairing.token).build()
             socket = client.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(ws: WebSocket, response: Response) {
@@ -179,7 +194,8 @@ class SessionService : Service() {
                     } catch (_: Exception) {
                         reply.put("error", "Tool unavailable, permission denied, invalid arguments or execution failed; check the tool requirements and the handset")
                     }
-                    if (socket === ws && active) ws.send(reply.toString())
+                    if (socket === ws && active && sessionNotificationAvailable()) ws.send(reply.toString())
+                    else if (active && !sessionNotificationAvailable()) main.post { finishSession("Notifications disabled; session disconnected") }
                 }
                 override fun onClosing(ws: WebSocket, code: Int, reason: String) {
                     ws.close(1000, "Session ended")

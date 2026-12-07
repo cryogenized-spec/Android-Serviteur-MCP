@@ -66,13 +66,16 @@ object ActivityHistory {
             else -> "unknown"
         }
         val now = System.currentTimeMillis()
+        val detectedAt = result.time.takeIf { it > 0L && it <= now } ?: now
         try {
             ContextStore(context).use { it.append("motion", JSONObject()
                 .put("activity", label).put("confidencePercent", best.confidence)
                 .put("source", "google_activity_recognition")
-                .put("observedAtUnixMs", now)
+                .put("observedAtUnixMs", detectedAt)
+                .put("receivedAtUnixMs", now)
+                .put("detectedElapsedRealtimeMs", result.elapsedRealtimeMillis)
                 .put("classificationIsProbabilistic", true)) }
-            lastEventMs = now
+            lastEventMs = detectedAt
         } catch (e: Exception) { lastError = e.javaClass.simpleName }
     }
 }
