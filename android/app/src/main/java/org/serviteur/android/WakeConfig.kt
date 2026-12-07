@@ -64,9 +64,21 @@ object WakeConfig {
         val options = JSONObject().put("applicationId",appId).put("apiKey",key)
             .put("projectId",projectId).put("senderId",sender)
         val old = prefs(context).getString("firebase_options",null)
-        require(old == null || old == options.toString()) { "Existing Firebase project is different; disable wake and clear its configuration first" }
+        require(old == null || old == options.toString()) {
+            "Disable FCM wake and use Reset Firebase configuration before importing another project or API key"
+        }
         check(prefs(context).edit().putString("firebase_options",options.toString()).commit())
         init(context)
+        return status(context)
+    }
+
+    /** Explicit reset without removing encrypted device pairing or local activity history. */
+    @Synchronized fun resetConfiguration(context: Context): JSONObject {
+        check(!prefs(context).getBoolean("enabled", false)) { "Disable FCM wake first" }
+        FirebaseApp.getApps(context).forEach { it.delete() }
+        check(prefs(context).edit().remove("firebase_options").remove("fcm_token")
+            .remove("seen_nonces").commit()) { "Could not clear Firebase configuration" }
+        statusMessage = "not_configured"
         return status(context)
     }
 
@@ -142,8 +154,10 @@ object WakeConfig {
                 val prior = entry.optString("nonce")
                 val whenMs = entry.optLong("timeMs")
                 if (prior == nonce && kotlin.math.abs(now - whenMs) < 240000L) return
-                if (now - whenMs in 0..240000L && retained.length() < 63) retained.put(entry)
+                if (now - whenMs in 0..240000L) retained.put(entry)
             }
+            // A full cache must fail closed; never discard live replay evidence.
+            if (retained.length() >= 256) return
             retained.put(JSONObject().put("nonce",nonce).put("timeMs",now))
             check(local.edit().putString("seen_nonces",retained.toString()).commit())
         }
