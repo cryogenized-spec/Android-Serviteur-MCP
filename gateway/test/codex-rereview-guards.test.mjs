@@ -58,3 +58,20 @@ test("detected-at timestamp is indexed in SQLite; received-at remains separate m
   assert.match(store, /"time_ms >= \?"/);
   assert.match(store, /"time_ms < \?"/);
 });
+
+test("queued browser page commands recheck notification visibility inside main-thread callback", () => {
+  const service = java("SessionService.kt");
+  const browser = java("BrowserActivity.kt");
+  assert.match(service, /fun notificationVisibilityAllowed\(context: Context\): Boolean/);
+  assert.match(service, /private fun sessionNotificationAvailable\(\): Boolean = notificationVisibilityAllowed\(this\)/);
+  const start = browser.indexOf("fun pageCommand(tool: String, args: JSONObject)");
+  const end = browser.indexOf("private fun validUrl(", start);
+  assert.ok(start >= 0 && end > start);
+  const callback = browser.slice(start, end);
+  const gate = callback.indexOf("SessionService.notificationVisibilityAllowed(browser)");
+  const send = callback.indexOf("port.postMessage(message)");
+  assert.ok(gate >= 0 && send > gate, "notification gate must execute in the queued UI callback before dispatch");
+  assert.match(callback, /check\(SessionService.active && SessionService.notificationVisibilityAllowed\(browser\)\)/);
+  assert.match(callback, /check\(SessionService.active && browser.hasWindowFocus\(\) && browser.pageSharing &&/);
+  assert.equal((callback.match(/SessionService.notificationVisibilityAllowed\(browser\)/g)||[]).length, 2);
+});
