@@ -14,6 +14,14 @@ class VaultTools(private val context: Context) {
     companion object {
         val names = listOf("vault_status", "vault_list", "vault_read", "vault_create", "vault_update", "vault_mkdir")
         private val coordinator = VaultWriteCoordinator()
+        data class VaultGrant(val selectedTree: Uri, val generation: Long)
+        fun vaultGrant(): VaultGrant? = coordinator.withPermissionGate {
+            tree?.let { VaultGrant(it, coordinator.snapshot()) }
+        }
+        fun sendWhileVaultAuthorized(grant: VaultGrant, send: () -> Unit): Boolean =
+            coordinator.sendIfAuthorized(grant.generation, {
+                SessionService.active && tree == grant.selectedTree
+            }, send)
         @Volatile var tree: Uri? = null
             set(value) {
                 coordinator.revoke { field = value }
@@ -146,6 +154,7 @@ class VaultTools(private val context: Context) {
             require(args.length() == 1)
             val entries = children(folder(segments))
             val visible = entries.filter { it.mime == directoryMime || it.name.endsWith(".md", true) }
+            authorized(epoch, sharedTree, false)
             return JSONObject().put("path", path).put("entries", JSONArray(visible.take(500).map {
                 JSONObject().put("name", it.name).put("directory", it.mime == directoryMime)
                     .put("sizeBytes", it.size ?: JSONObject.NULL).put("modifiedUnixMs", it.modified ?: JSONObject.NULL)
