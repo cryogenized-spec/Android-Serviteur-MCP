@@ -10,7 +10,9 @@ test("vault results are generation-gated at the final WebSocket enqueue", () => 
   const gate = source("VaultWriteCoordinator.kt");
   assert.match(service, /val selectedVaultResult = tool in VaultTools\.names && tool != "vault_status"/);
   assert.match(service, /val vaultGrant = if \(selectedVaultResult\) VaultTools\.vaultGrant\(\) else null/);
-  assert.match(service, /VaultTools\.sendWhileVaultAuthorized\(grant\) \{[\s\S]*?ws\.send\(reply\.toString\(\)\)/);
+  assert.match(service, /vaultTools\.execute\(tool, args, vaultGrant\)/);
+  assert.match(vault, /val \(sharedTree, epoch\) = grant/);
+  assert.match(service, /VaultTools\.sendWhileVaultAuthorized\(grant\) \{\s*if \(socket === ws && active\) ws\.send\(encodedReply\)/);
   assert.match(service, /"Vault sharing ended"/);
   assert.match(vault, /fun vaultGrant\(\): VaultGrant\?/);
   assert.match(vault, /fun sendWhileVaultAuthorized\(grant: VaultGrant, send: \(\) -> Unit\)/);
@@ -28,10 +30,16 @@ test("Android 14+ dismissal invalidates actual session visibility, not just chan
   assert.match(s, /\.setDeleteIntent\(stop\)/);
   assert.match(s, /Notification\.FOREGROUND_SERVICE_IMMEDIATE/);
   assert.match(s, /notificationWatch = object : Runnable/);
-  assert.match(s, /main\.postDelayed\(notificationWatch, 1500L\)/);
+  assert.match(s, /main\.postDelayed\(this, 1500L\)/);
   assert.match(s, /main\.removeCallbacks\(notificationWatch\)/);
   assert.match(s, /if \(!notificationEligible\(this\)\)/);
   assert.match(s, /if \(!sessionNotificationAvailable\(\)\) \{[\s\S]*?finishSession\("Session notification dismissed; disconnected"\)/);
+});
+
+test("a dismissed session notification is never reposted", () => {
+  const s = source("SessionService.kt");
+  assert.equal((s.match(/startForeground\(NOTIFICATION_ID/g) || []).length, 1);
+  assert.doesNotMatch(s, /notifications\.notify\(NOTIFICATION_ID/);
 });
 
 test("late-denied browser commands do not poison pending-page state", () => {
@@ -56,7 +64,12 @@ test("Firebase SAF import does not read providers on Android main thread", () =>
   assert.ok(body.indexOf("Thread {") < body.indexOf("openInputStream(uri)"));
   assert.ok(body.indexOf("openInputStream(uri)") < body.indexOf("runOnUiThread {"));
   assert.match(body, /WakeConfig\.configure\(appContext,/);
-  assert.match(body, /readNBytes\(32001\)/);
+  assert.doesNotMatch(body, /\.readNBytes\(/);
+  assert.match(body, /WakeConfig\.beginConfigImport\(\)/);
+  const wake = source("WakeConfig.kt");
+  assert.match(wake, /@Synchronized fun configure\([\s\S]*?check\(generation == configImportGeneration\.get\(\)\)[\s\S]*?\.putString\("firebase_options"/);
+  assert.match(wake, /@Synchronized fun resetConfiguration\([\s\S]*?configImportGeneration\.incrementAndGet\(\)/);
+  assert.match(s, /Thread \{\s*val outcome = runCatching \{ WakeConfig\.resetConfiguration\(appContext\) \}\s*runOnUiThread/);
 });
 
 test("actual activity history retention settings are reported", () => {

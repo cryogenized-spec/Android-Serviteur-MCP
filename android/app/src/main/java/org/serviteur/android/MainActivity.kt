@@ -27,6 +27,7 @@ class MainActivity : Activity() {
         private const val IMPORT_FIREBASE_CONFIG = 108
     }
     private var pendingExportId: String? = null
+    private var pendingFirebaseImport: Long? = null
     private lateinit var endpoint: EditText
     private lateinit var token: EditText
     private lateinit var remember: CheckBox
@@ -43,7 +44,7 @@ class MainActivity : Activity() {
             status.text = SessionService.sessionStatus + if (locationState == "idle") "" else "\nLocation: " + locationState.replace('_', ' ')
             status.append("\nActivity history: " + ActivityHistory.status(applicationContext).optString("state"))
             status.append("\nScreen sharing: " + ScreenCaptureService.status().optString("state"))
-            status.append("\nFCM wake: " + WakeConfig.status(applicationContext).optString("status"))
+            status.append("\nFCM wake: " + WakeConfig.statusMessage)
             status.append("\nScreen interaction: " + if (ServiteurAccessibilityService.status(applicationContext).optBoolean("localControlEnabled")) "local opt-in enabled" else "disabled")
             val active = SessionService.active
             connectButton.isEnabled = !active
@@ -135,6 +136,10 @@ class MainActivity : Activity() {
         panel.addView(Button(this).apply {
             text = "Import Firebase Android app configuration"
             setOnClickListener {
+                if (pendingFirebaseImport != null) {
+                    notice.text = "Still reading Firebase client configuration…"
+                    return@setOnClickListener
+                }
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "application/json"
@@ -161,8 +166,19 @@ class MainActivity : Activity() {
                     .setMessage("Only Firebase wake settings will be reset. Saved pairing and local activity history will be preserved. Disable FCM wake first.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Reset") { _, _ ->
-                        notice.text = runCatching { WakeConfig.resetConfiguration(applicationContext).toString() }
-                            .getOrElse { "Disable FCM wake before resetting configuration" }
+                        val appContext = applicationContext
+                        val interruptedImport = pendingFirebaseImport
+                        Thread {
+                            val outcome = runCatching { WakeConfig.resetConfiguration(appContext) }
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                if (outcome.isSuccess && pendingFirebaseImport == interruptedImport) {
+                                    pendingFirebaseImport = null
+                                }
+                                notice.text = outcome.fold({ it.toString() },
+                                    { "Disable FCM wake before resetting configuration" })
+                            }
+                        }.start()
                     }.show()
             }
         })
@@ -253,8 +269,7 @@ class MainActivity : Activity() {
         panel.addView(Button(this).apply {
             text = "Clear shared vault"
             setOnClickListener {
-                VaultTools.tree = null
-                VaultTools.writable = false
+                VaultTools.setShare(null)
                 notice.text = "Vault no longer shared"
             }
         })
@@ -364,16 +379,19 @@ class MainActivity : Activity() {
             }
             notice.text = "Reading Firebase client configuration…"
             val appContext = applicationContext
+            val generation = WakeConfig.beginConfigImport()
+            pendingFirebaseImport = generation
             // A SAF document provider may block indefinitely; never read it on
             // the UI thread that also handles Disconnect and notification actions.
             Thread {
                 val outcome = runCatching {
-                    val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readNBytes(32001) }
+                    val config = appContext.contentResolver.openInputStream(uri)?.use(WakeConfig::readClientConfig)
                         ?: error("Cannot read configuration")
-                    require(bytes.size <= 32000)
-                    WakeConfig.configure(appContext, String(bytes, Charsets.UTF_8))
+                    WakeConfig.configure(appContext, config, generation)
                 }
                 runOnUiThread {
+                    if (pendingFirebaseImport != generation) return@runOnUiThread
+                    pendingFirebaseImport = null
                     if (!isFinishing && !isDestroyed) {
                         notice.text = outcome.fold({ "Firebase app configured: " + it.optString("projectId") },
                             { "Invalid Firebase Android config or conflicting project" })
@@ -417,8 +435,7 @@ class MainActivity : Activity() {
             if (resultCode != RESULT_OK || !SessionService.active) return
             val uri = data?.data ?: return
             if (uri.scheme != "content" || !android.provider.DocumentsContract.isTreeUri(uri)) return
-            VaultTools.writable = (data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
-            VaultTools.tree = uri
+            VaultTools.setShare(uri, (data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0)
             notice.text = "Vault shared with the active session; clear or disconnect to stop access"
             return
         }
@@ -441,8 +458,7 @@ class MainActivity : Activity() {
 
     private fun disconnect() {
         NativeTools.selectedDocument = null
-        VaultTools.tree = null
-        VaultTools.writable = false
+        VaultTools.setShare(null)
         if (SessionService.active) {
             stopService(Intent(this, SessionService::class.java))
         }
