@@ -39,16 +39,37 @@ class SessionService : Service() {
         @Volatile var active = false
             private set
 
-        /** Shared by service and the browser's actual UI-thread execution path. */
-        fun notificationVisibilityAllowed(context: Context): Boolean {
+        /** Eligibility alone does not mean an Android 14+ dismissible FGS notification exists. */
+        fun notificationEligible(context: Context): Boolean {
             val manager = context.getSystemService(NotificationManager::class.java)
             return (Build.VERSION.SDK_INT < 33 ||
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
                 manager.areNotificationsEnabled() &&
                 manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
         }
+
+        /** Fail closed if the owner's actual notification (and Disconnect action) disappeared. */
+        fun notificationVisibilityAllowed(context: Context): Boolean {
+            if (!active || !notificationEligible(context)) return false
+            val manager = context.getSystemService(NotificationManager::class.java)
+            return runCatching {
+                manager.activeNotifications.any {
+                    it.id == NOTIFICATION_ID && it.notification.channelId == CHANNEL
+                }
+            }.getOrDefault(false)
+        }
     }
     private val main = Handler(Looper.getMainLooper())
+    private val notificationWatch = object : Runnable {
+        override fun run() {
+            if (!active) return
+            if (!sessionNotificationAvailable()) {
+                finishSession("Session notification dismissed or disabled; disconnected")
+            } else {
+                main.postDelayed(this, 1500L)
+            }
+        }
+    }
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .pingInterval(60, TimeUnit.SECONDS).build()
     private val physicalSensors by lazy { PhysicalSensors(this) }
@@ -114,7 +135,7 @@ class SessionService : Service() {
             return START_NOT_STICKY
         }
         if (active) return START_NOT_STICKY
-        if (!sessionNotificationAvailable()) {
+        if (!notificationEligible(this)) {
             sessionStatus = "Notifications disabled; session not started"
             stopSelf()
             return START_NOT_STICKY
@@ -124,6 +145,8 @@ class SessionService : Service() {
         sessionStatus = "Connecting…"
         try {
             startForeground(NOTIFICATION_ID, notification(sessionStatus))
+            main.removeCallbacks(notificationWatch)
+            main.postDelayed(notificationWatch, 1500L)
             require(pairing.valid())
             currentPairing = pairing
             connectSocket(pairing)
@@ -141,6 +164,10 @@ class SessionService : Service() {
                 override fun onOpen(ws: WebSocket, response: Response) {
                     main.post {
                         if (socket !== ws) { ws.cancel(); return@post }
+                        if (!sessionNotificationAvailable()) {
+                            finishSession("Session notification dismissed; disconnected")
+                            return@post
+                        }
                         failures = 0
                         sessionStatus = "Connected · device and browser session"
                         notifications.notify(NOTIFICATION_ID, notification(sessionStatus))
@@ -160,6 +187,8 @@ class SessionService : Service() {
                     val tool = request.optString("tool")
                     val selectedDocumentResult = tool in setOf("files_selected_read_text", "files_selected_read_chunk", "files_selected_metadata")
                     val documentGrant = if (selectedDocumentResult) NativeTools.documentGrant() else null
+                    val selectedVaultResult = tool in VaultTools.names && tool != "vault_status"
+                    val vaultGrant = if (selectedVaultResult) VaultTools.vaultGrant() else null
                     try {
                         check(sessionNotificationAvailable()) { "Visible session notification is required" }
                         val args = request.optJSONObject("arguments") ?: JSONObject()
@@ -219,6 +248,18 @@ class SessionService : Service() {
                             } ?: false
                             if (!sent && socket === ws && active && sessionNotificationAvailable())
                                 ws.send(JSONObject().put("id", id).put("error", "Document sharing ended").toString())
+                        } else if (selectedVaultResult) {
+                            // The same short gate used by Clear vault is held through the
+                            // final socket enqueue. A revoked grant never leaks contents
+                            // or even filenames after the user's revoke action returns.
+                            val sent = vaultGrant?.let { grant ->
+                                VaultTools.sendWhileVaultAuthorized(grant) {
+                                    if (socket === ws && active && sessionNotificationAvailable())
+                                        ws.send(reply.toString())
+                                }
+                            } ?: false
+                            if (!sent && socket === ws && active && sessionNotificationAvailable())
+                                ws.send(JSONObject().put("id", id).put("error", "Vault sharing ended").toString())
                         } else ws.send(reply.toString())
                     } else if (active && !sessionNotificationAvailable())
                         main.post { if (socket === ws) finishSession("Notifications disabled; session disconnected") }
@@ -243,6 +284,10 @@ class SessionService : Service() {
 
     private fun recover(failed: WebSocket) {
         if (!active || socket !== failed) return
+        if (!sessionNotificationAvailable()) {
+            finishSession("Session notification dismissed; disconnected")
+            return
+        }
         socket = null
         failed.cancel()
         // Transport failure ends data sharing; reconnection does not replay commands or restore document grants.
@@ -284,14 +329,19 @@ class SessionService : Service() {
             .setContentText(message)
             .setContentIntent(open)
             .setOngoing(true)
+            .setDeleteIntent(stop)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Disconnect", stop).build())
+            .apply {
+                if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            }
             .build()
     }
 
     private fun finishSession(message: String) {
         active = false
+        main.removeCallbacks(notificationWatch)
         retry?.let { main.removeCallbacks(it) }
         retry = null
         currentPairing = null
@@ -315,6 +365,7 @@ class SessionService : Service() {
 
     override fun onDestroy() {
         active = false
+        main.removeCallbacks(notificationWatch)
         retry?.let { main.removeCallbacks(it) }
         retry = null
         currentPairing = null
