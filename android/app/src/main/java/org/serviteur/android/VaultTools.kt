@@ -15,15 +15,20 @@ class VaultTools(private val context: Context) {
     companion object {
         val names = listOf("vault_status", "vault_list", "vault_read", "vault_create", "vault_update", "vault_mkdir")
         private val sharingGeneration = AtomicLong(0L)
+        private val destructiveWriteLock = Any()
         @Volatile var tree: Uri? = null
             set(value) {
-                field = value
-                sharingGeneration.incrementAndGet()
+                synchronized(destructiveWriteLock) {
+                    field = value
+                    sharingGeneration.incrementAndGet()
+                }
             }
         @Volatile var writable = false
             set(value) {
-                field = value
-                sharingGeneration.incrementAndGet()
+                synchronized(destructiveWriteLock) {
+                    field = value
+                    sharingGeneration.incrementAndGet()
+                }
             }
         private fun authorized(epoch: Long, expectedTree: Uri, forWrite: Boolean = true) {
             check(SessionService.active && tree == expectedTree &&
@@ -96,15 +101,38 @@ class VaultTools(private val context: Context) {
     private fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun decode(bytes: ByteArray): String = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
         .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-    private fun write(uri: Uri, bytes: ByteArray, authorize: () -> Unit) {
-        authorize()
-        resolver.openOutputStream(uri, "wt")?.use {
-            authorize()
-            it.write(bytes)
-        } ?: error("Cannot write note")
-        authorize()
-        check(read(uri).contentEquals(bytes)) { "Write verification failed" }
-        authorize()
+    /**
+     * The SAF provider may truncate the existing note *inside* openOutputStream("wt")
+     * before returning the stream. A later permission check must not abandon that
+     * already-destructive operation. Serialize the whole commit and recovery against
+     * the sharing setters; revocation linearizes immediately after a commit finishes.
+     *
+     * This is best-effort consistency (Android SAF is not a transactional filesystem).
+     * A hung provider can delay revocation; the original bytes are retained for an
+     * attempted restoration if a provider write/verification fails.
+     */
+    private fun write(uri: Uri, bytes: ByteArray, authorize: () -> Unit, previous: ByteArray? = null) {
+        synchronized(destructiveWriteLock) {
+            authorize() // last authorization check, before entering the commit boundary
+            try {
+                resolver.openOutputStream(uri, "wt")?.use { stream ->
+                    stream.write(bytes)
+                } ?: error("Cannot write note")
+                check(read(uri).contentEquals(bytes)) { "Write verification failed" }
+            } catch (original: Exception) {
+                if (previous != null) {
+                    try {
+                        resolver.openOutputStream(uri, "wt")?.use { stream ->
+                            stream.write(previous)
+                        } ?: error("Could not restore previous note")
+                        check(read(uri).contentEquals(previous)) { "Recovery verification failed" }
+                    } catch (restoreFailure: Exception) {
+                        original.addSuppressed(restoreFailure)
+                    }
+                }
+                throw original
+            }
+        }
     }
     @Synchronized fun execute(tool: String, args: JSONObject): JSONObject {
         if (tool == "vault_status") {
@@ -169,11 +197,7 @@ class VaultTools(private val context: Context) {
             val old = read(entry.uri)
             authorizeWrite()
             check(hash(old) == args.getString("expectedSha256")) { "Revision conflict; read the note again" }
-            try { write(entry.uri, bytes, authorizeWrite) } catch (e: Exception) {
-                // Never restore a stale note after the user revoked sharing.
-                runCatching { authorizeWrite(); write(entry.uri, old, authorizeWrite) }
-                throw e
-            }
+            write(entry.uri, bytes, authorizeWrite, old)
         } else error("Unknown vault tool")
         authorizeWrite()
         return JSONObject().put("path", path).put("sha256", hash(bytes)).put("bytes", bytes.size).put("verified", true)
