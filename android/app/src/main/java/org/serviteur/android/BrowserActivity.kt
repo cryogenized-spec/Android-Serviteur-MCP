@@ -36,7 +36,9 @@ class BrowserActivity : Activity() {
         private var visibleBrowser: BrowserActivity? = null
         fun execute(tool: String, args: JSONObject): JSONObject {
             val browser = visibleBrowser ?: error("Open the Serviteur browser on the phone first")
-            check(SessionService.active) { "No active Serviteur session" }
+            check(SessionService.active && SessionService.notificationVisibilityAllowed(browser)) {
+                "Visible session notification is required"
+            }
             return browser.executeVisible(tool, args)
         }
         /** Capture only the visible, explicitly shared Serviteur browser surface. */
@@ -47,7 +49,8 @@ class BrowserActivity : Activity() {
                 if (future.isDone) return@post
                 try {
                     val browser = visibleBrowser ?: error("Open the Serviteur browser")
-                    check(SessionService.active && browser.hasWindowFocus())
+                    check(SessionService.active && browser.hasWindowFocus() &&
+                        SessionService.notificationVisibilityAllowed(browser))
                     val page = browser.location
                     browser.view.capturePixels().then(
                         { bitmap ->
@@ -80,7 +83,10 @@ class BrowserActivity : Activity() {
                 if (result.isDone) return@post
                 try {
                     val browser = visibleBrowser ?: error("Open the Serviteur browser")
-                    check(SessionService.active && browser.hasWindowFocus() && browser.pageSharing)
+                    check(SessionService.active && browser.hasWindowFocus() && browser.pageSharing &&
+                        SessionService.notificationVisibilityAllowed(browser)) {
+                        "Visible session notification is required"
+                    }
                     val port = browser.pagePort ?: error("Page extension not connected; reload the page")
                     val url = browser.location ?: error("No page")
                     check(validUrl(url) && sameOrigin(port.sender.url, url) && !browser.loading)
@@ -88,6 +94,10 @@ class BrowserActivity : Activity() {
                     check(browser.pendingPage == null)
                     browser.pendingPage = PendingPage(id, result, port, url)
                     val message = JSONObject(args.toString()).put("id", id).put("tool", tool).put("url", url)
+                    // Recheck at the final GeckoView dispatch, after any queued delay.
+                    check(SessionService.active && SessionService.notificationVisibilityAllowed(browser)) {
+                        "Visible session notification is required"
+                    }
                     port.postMessage(message)
                     handler.postDelayed({
                         if (browser.pendingPage?.id == id) {
@@ -144,7 +154,9 @@ class BrowserActivity : Activity() {
                                 val p = pendingPage ?: return
                                 if (p.port !== port || message !is JSONObject || message.optString("id") != p.id) return
                                 pendingPage = null
-                                if (!SessionService.active || visibleBrowser !== this@BrowserActivity || !hasWindowFocus() || !pageSharing || location != p.url || !sameOrigin(port.sender.url, p.url)) {
+                                if (!SessionService.active || !SessionService.notificationVisibilityAllowed(this@BrowserActivity) ||
+                                    visibleBrowser !== this@BrowserActivity || !hasWindowFocus() || !pageSharing ||
+                                    location != p.url || !sameOrigin(port.sender.url, p.url)) {
                                     p.result.completeExceptionally(IllegalStateException("Page changed or sharing ended"))
                                     return
                                 }
