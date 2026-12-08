@@ -30,6 +30,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
+      - name: Run Android JVM concurrency regression tests
+        run: gradle :app:testDebugUnitTest
+        working-directory: android
       - run: gradle :app:assembleDebug
         working-directory: android
       - name: Report APK sizes

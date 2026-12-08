@@ -8,11 +8,16 @@ const java = filename => readFileSync(
 
 test("revocation and destructive SAF write use one monitor; backup restoration cannot be cancelled mid-write", () => {
   const source = java("VaultTools.kt");
-  assert.match(source, /private val destructiveWriteLock = Any\(\)/);
-  assert.match(source, /@Volatile var tree: Uri\? = null[\s\S]*?set\(value\) \{\s*synchronized\(destructiveWriteLock\)/);
-  assert.match(source, /@Volatile var writable = false[\s\S]*?set\(value\) \{\s*synchronized\(destructiveWriteLock\)/);
+  assert.match(source, /private val coordinator = VaultWriteCoordinator\(\)/);
+  assert.equal((source.match(/coordinator\.revoke \{ field = value \}/g) || []).length, 2);
   const write = source.slice(source.indexOf("private fun write("), source.indexOf("@Synchronized fun execute("));
-  assert.match(write, /synchronized\(destructiveWriteLock\) \{\s*authorize\(\)/);
+  assert.match(write, /coordinator\.commit\(authorize\) \{/);
+  const coordinator = java("VaultWriteCoordinator.kt");
+  assert.match(coordinator, /private val permissionGate = Any\(\)/);
+  assert.match(coordinator, /private val providerGate = Any\(\)/);
+  assert.match(coordinator, /synchronized\(permissionGate\)/);
+  assert.match(coordinator, /synchronized\(providerGate\)/);
+  assert.match(coordinator, /synchronized\(permissionGate\) \{ authorize\(\) \}/);
   assert.match(write, /resolver\.openOutputStream\(uri, "wt"\)/);
   assert.match(write, /stream\.write\(bytes\)/);
   assert.match(write, /if \(previous != null\)[\s\S]*?stream\.write\(previous\)/);
@@ -52,4 +57,21 @@ test("detected-at timestamp is indexed in SQLite; received-at remains separate m
   assert.match(store, /put\("time_ms", observedAtMs\)/);
   assert.match(store, /"time_ms >= \?"/);
   assert.match(store, /"time_ms < \?"/);
+});
+
+test("queued browser page commands recheck notification visibility inside main-thread callback", () => {
+  const service = java("SessionService.kt");
+  const browser = java("BrowserActivity.kt");
+  assert.match(service, /fun notificationVisibilityAllowed\(context: Context\): Boolean/);
+  assert.match(service, /private fun sessionNotificationAvailable\(\): Boolean = notificationVisibilityAllowed\(this\)/);
+  const start = browser.indexOf("fun pageCommand(tool: String, args: JSONObject)");
+  const end = browser.indexOf("private fun validUrl(", start);
+  assert.ok(start >= 0 && end > start);
+  const callback = browser.slice(start, end);
+  const gate = callback.indexOf("SessionService.notificationVisibilityAllowed(browser)");
+  const send = callback.indexOf("port.postMessage(message)");
+  assert.ok(gate >= 0 && send > gate, "notification gate must execute in the queued UI callback before dispatch");
+  assert.match(callback, /check\(SessionService.active && SessionService.notificationVisibilityAllowed\(browser\)\)/);
+  assert.match(callback, /check\(SessionService.active && browser.hasWindowFocus\(\) && browser.pageSharing &&/);
+  assert.equal((callback.match(/SessionService.notificationVisibilityAllowed\(browser\)/g)||[]).length, 2);
 });

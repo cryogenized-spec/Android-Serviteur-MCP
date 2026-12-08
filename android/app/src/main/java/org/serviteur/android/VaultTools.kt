@@ -8,32 +8,23 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
-import java.util.concurrent.atomic.AtomicLong
 
 /** Markdown vault selected by the owner through Android's system folder picker. */
 class VaultTools(private val context: Context) {
     companion object {
         val names = listOf("vault_status", "vault_list", "vault_read", "vault_create", "vault_update", "vault_mkdir")
-        private val sharingGeneration = AtomicLong(0L)
-        private val destructiveWriteLock = Any()
+        private val coordinator = VaultWriteCoordinator()
         @Volatile var tree: Uri? = null
             set(value) {
-                synchronized(destructiveWriteLock) {
-                    field = value
-                    sharingGeneration.incrementAndGet()
-                }
+                coordinator.revoke { field = value }
             }
         @Volatile var writable = false
             set(value) {
-                synchronized(destructiveWriteLock) {
-                    field = value
-                    sharingGeneration.incrementAndGet()
-                }
+                coordinator.revoke { field = value }
             }
         private fun authorized(epoch: Long, expectedTree: Uri, forWrite: Boolean = true) {
-            check(SessionService.active && tree == expectedTree &&
-                sharingGeneration.get() == epoch && (!forWrite || writable)) {
-                "Vault sharing changed or ended"
+            coordinator.requireGrant(epoch) {
+                SessionService.active && tree == expectedTree && (!forWrite || writable)
             }
         }
         private const val MAX_BYTES = 65536
@@ -104,16 +95,19 @@ class VaultTools(private val context: Context) {
     /**
      * The SAF provider may truncate the existing note *inside* openOutputStream("wt")
      * before returning the stream. A later permission check must not abandon that
-     * already-destructive operation. Serialize the whole commit and recovery against
-     * the sharing setters; revocation linearizes immediately after a commit finishes.
+     * already-destructive operation. The brief authorization check and share
+     * revocation are linearized by VaultWriteCoordinator. Once committed, provider
+     * I/O and any recovery run under a separate lock that the UI never takes.
+     * The owner can revoke immediately; an already-committed write is allowed to
+     * finish safely, but no new write can pass authorization after revocation.
      *
-     * This is best-effort consistency (Android SAF is not a transactional filesystem).
-     * A hung provider can delay revocation; the original bytes are retained for an
-     * attempted restoration if a provider write/verification fails.
+     * SAF is not a transactional filesystem. Recovery is best-effort when a
+     * provider fails, with the original bytes retained for restoration.
      */
     private fun write(uri: Uri, bytes: ByteArray, authorize: () -> Unit, previous: ByteArray? = null) {
-        synchronized(destructiveWriteLock) {
-            authorize() // last authorization check, before entering the commit boundary
+        coordinator.commit(authorize) {
+            // The grant was checked at the short commit boundary. Do not abandon
+            // a possibly truncated note when the owner revokes during provider I/O.
             try {
                 resolver.openOutputStream(uri, "wt")?.use { stream ->
                     stream.write(bytes)
@@ -142,7 +136,7 @@ class VaultTools(private val context: Context) {
         }
         check(SessionService.active) { "No active session" }
         val sharedTree = tree ?: error("Vault not shared")
-        val epoch = sharingGeneration.get()
+        val epoch = coordinator.snapshot()
         val authorizeWrite = { authorized(epoch, sharedTree) }
         authorized(epoch, sharedTree, false)
         require(args.opt("path") is String)

@@ -10,8 +10,8 @@ android {
         applicationId = "org.serviteur.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
     }
     splits {
         abi {
@@ -31,4 +31,5 @@ dependencies {
     implementation("org.mozilla.geckoview:geckoview:161.0.20261130185826")
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("com.google.firebase:firebase-messaging:26.0.2")
+    testImplementation("junit:junit:4.13.2")
 }
