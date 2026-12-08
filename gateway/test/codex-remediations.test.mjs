@@ -23,9 +23,11 @@ test("selected document and vault refuse completion after revocation", () => {
   assert.match(native, /check\(documentAuthorized\(uri, generation\)\).*Document sharing ended/);
   const vault = src("android/app/src/main/java/org/serviteur/android/VaultTools.kt");
   assert.match(vault, /sharingGeneration\.incrementAndGet\(\)/);
-  assert.match(vault, /private fun write\(uri: Uri, bytes: ByteArray, authorize: \(\) -> Unit\)/);
-  assert.match(vault, /authorizeWrite\(\)\s*check\(hash\(old\)/);
-  assert.match(vault, /runCatching \{ authorizeWrite\(\); write\(entry\.uri, old, authorizeWrite\) \}/);
+  assert.match(vault, /private fun write\(uri: Uri, bytes: ByteArray, authorize: \(\) -> Unit, previous: ByteArray\? = null\)/);
+  assert.match(vault, /synchronized\(destructiveWriteLock\)/);
+  assert.match(vault, /if \(previous != null\)/);
+  assert.match(vault, /write\(entry\.uri, bytes, authorizeWrite, old\)/);
+  assert.doesNotMatch(vault, /runCatching \{ authorizeWrite\(\); write\(entry\.uri, old, authorizeWrite\) \}/);
 });
 
 test("Firebase wake replay cache fails closed and config reset preserves unrelated data", () => {
@@ -54,6 +56,10 @@ test("activity history preserves detection and reception timestamps", () => {
   assert.match(activity, /val detectedAt = result\.time/);
   assert.match(activity, /put\("observedAtUnixMs", detectedAt\)/);
   assert.match(activity, /put\("receivedAtUnixMs", now\)/);
+  assert.match(activity, /classificationIsProbabilistic", true\), detectedAt\)/);
+  const store = src("android/app/src/main/java/org/serviteur/android/ContextStore.kt");
+  assert.match(store, /fun append\(kind: String, payload: JSONObject, observedAtMs: Long/);
+  assert.match(store, /put\("time_ms", observedAtMs\)/);
 });
 
 test("gateway dispatch serializes device requests and blocks post-forget writes", () => {
