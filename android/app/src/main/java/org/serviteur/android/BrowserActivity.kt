@@ -92,19 +92,26 @@ class BrowserActivity : Activity() {
                     check(validUrl(url) && sameOrigin(port.sender.url, url) && !browser.loading)
                     val id = UUID.randomUUID().toString()
                     check(browser.pendingPage == null)
-                    browser.pendingPage = PendingPage(id, result, port, url)
                     val message = JSONObject(args.toString()).put("id", id).put("tool", tool).put("url", url)
-                    // Recheck at the final GeckoView dispatch, after any queued delay.
+                    // Authorize *before* reserving the pending slot. A denied
+                    // command cannot leave page controls permanently blocked.
                     check(SessionService.active && SessionService.notificationVisibilityAllowed(browser)) {
                         "Visible session notification is required"
                     }
-                    port.postMessage(message)
-                    handler.postDelayed({
-                        if (browser.pendingPage?.id == id) {
-                            browser.pendingPage = null
-                            result.completeExceptionally(IllegalStateException("Page response timed out"))
-                        }
-                    }, 3500)
+                    val pending = PendingPage(id, result, port, url)
+                    browser.pendingPage = pending
+                    try {
+                        port.postMessage(message)
+                        handler.postDelayed({
+                            if (browser.pendingPage === pending) {
+                                browser.pendingPage = null
+                                result.completeExceptionally(IllegalStateException("Page response timed out"))
+                            }
+                        }, 3500)
+                    } catch (e: Exception) {
+                        if (browser.pendingPage === pending) browser.pendingPage = null
+                        throw e
+                    }
                 } catch (e: Exception) { result.completeExceptionally(e) }
             })
             return try { result.get(4, TimeUnit.SECONDS) } finally { result.cancel(false) }

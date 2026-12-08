@@ -24,10 +24,10 @@ object ActivityHistory {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
     private fun permission(context: Context): Boolean =
         Build.VERSION.SDK_INT < 29 || context.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
-    fun status(): JSONObject = JSONObject().put("state", state)
+    fun status(context: Context): JSONObject = JSONObject().put("state", state)
         .put("lastError", lastError).put("lastEventUnixMs", lastEventMs)
         .put("recordingMode", "opt-in, approximate 30-second Google activity classifications")
-        .put("retentionDays", 30)
+        .put("retentionDays", ContextStore(context).use { it.retentionDays() })
 
     @Synchronized fun start(activity: MainActivity): JSONObject {
         check(SessionService.active && MainActivity.visibleActivity === activity && activity.hasWindowFocus())
@@ -41,13 +41,13 @@ object ActivityHistory {
                 .addOnSuccessListener { if (state == "starting") state = "recording" }
                 .addOnFailureListener { e -> state = "error"; lastError = e.javaClass.simpleName }
         } catch (e: Exception) { state = "error"; lastError = e.javaClass.simpleName }
-        return status()
+        return status(activity)
     }
 
     @Synchronized fun stop(context: Context): JSONObject {
         state = "stopped"
         runCatching { ActivityRecognition.getClient(context).removeActivityUpdates(pending(context)) }
-        return status()
+        return status(context)
     }
 
     fun accept(context: Context, intent: Intent) {

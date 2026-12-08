@@ -85,7 +85,7 @@ class NativeTools(private val context: Context) {
             "location_refresh_status" -> { foreground(); FreshLocation.status() }
             "activity_start" -> ActivityHistory.start(foreground())
             "activity_stop" -> { foreground(); ActivityHistory.stop(context) }
-            "activity_status" -> ActivityHistory.status()
+            "activity_status" -> ActivityHistory.status(context)
             "history_get" -> history(args, false)
             "history_summary" -> history(args, true)
             "history_clear" -> { ContextStore(context).use { it.clearAll() }; JSONObject().put("cleared",true) }
