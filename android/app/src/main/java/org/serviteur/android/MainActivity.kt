@@ -41,7 +41,7 @@ class MainActivity : Activity() {
         override fun run() {
             val locationState = FreshLocation.status().optString("state", "idle")
             status.text = SessionService.sessionStatus + if (locationState == "idle") "" else "\nLocation: " + locationState.replace('_', ' ')
-            status.append("\nActivity history: " + ActivityHistory.status().optString("state"))
+            status.append("\nActivity history: " + ActivityHistory.status(applicationContext).optString("state"))
             status.append("\nScreen sharing: " + ScreenCaptureService.status().optString("state"))
             status.append("\nFCM wake: " + WakeConfig.status(applicationContext).optString("status"))
             status.append("\nScreen interaction: " + if (ServiteurAccessibilityService.status(applicationContext).optBoolean("localControlEnabled")) "local opt-in enabled" else "disabled")
