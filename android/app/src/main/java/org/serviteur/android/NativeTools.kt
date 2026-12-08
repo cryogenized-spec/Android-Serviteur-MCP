@@ -42,10 +42,24 @@ class NativeTools(private val context: Context) {
             "screen_control_status", "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll",
             "history_record_orientation", "history_record_location", "history_mark", "history_settings", "history_set_retention")
         private val documentGeneration = AtomicLong(0L)
+        private val documentSendLock = Any()
         @Volatile var selectedDocument: Uri? = null
             set(value) {
-                field = value
-                documentGeneration.incrementAndGet()
+                // The owner revocation and the final WebSocket enqueue share this
+                // monitor. After revocation returns, no old document result can be sent.
+                synchronized(documentSendLock) {
+                    field = value
+                    documentGeneration.incrementAndGet()
+                }
+            }
+        data class DocumentGrant(val uri: Uri, val generation: Long)
+        fun documentGrant(): DocumentGrant? = synchronized(documentSendLock) {
+            selectedDocument?.let { DocumentGrant(it, documentGeneration.get()) }
+        }
+        fun sendWhileDocumentAuthorized(grant: DocumentGrant, send: () -> Unit): Boolean =
+            synchronized(documentSendLock) {
+                if (!documentAuthorized(grant.uri, grant.generation)) false
+                else { send(); true }
             }
         private fun documentAuthorized(uri: Uri, generation: Long): Boolean =
             SessionService.active && selectedDocument == uri && documentGeneration.get() == generation
