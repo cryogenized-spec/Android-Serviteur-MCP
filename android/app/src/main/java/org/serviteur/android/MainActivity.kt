@@ -44,7 +44,11 @@ class MainActivity : Activity() {
             status.append("\nActivity history: " + ActivityHistory.status(applicationContext).optString("state"))
             status.append("\nScreen sharing: " + ScreenCaptureService.status().optString("state"))
             status.append("\nFCM wake: " + WakeConfig.status(applicationContext).optString("status"))
-            status.append("\nScreen interaction: " + if (ServiteurAccessibilityService.status(applicationContext).optBoolean("localControlEnabled")) "local opt-in enabled" else "disabled")
+            status.append("\nScreen interaction: " + when {
+                !ServiteurAccessibilityService.availableInBuild(applicationContext) -> "not included in Core build"
+                ServiteurAccessibilityService.status(applicationContext).optBoolean("localControlEnabled") -> "local opt-in enabled"
+                else -> "disabled"
+            })
             val active = SessionService.active
             connectButton.isEnabled = !active
             disconnectButton.isEnabled = active
@@ -166,26 +170,33 @@ class MainActivity : Activity() {
                     }.show()
             }
         })
-        panel.addView(Button(this).apply {
-            text = "Open Android Accessibility settings"
-            setOnClickListener {
-                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-        })
-        panel.addView(Button(this).apply {
-            text = "Enable local screen control"
-            setOnClickListener {
-                ServiteurAccessibilityService.setUserEnabled(this@MainActivity,true)
-                notice.text = "Screen interaction enabled locally; Android Accessibility grant also required"
-            }
-        })
-        panel.addView(Button(this).apply {
-            text = "Disable local screen control"
-            setOnClickListener {
-                ServiteurAccessibilityService.setUserEnabled(this@MainActivity,false)
-                notice.text = "Screen interaction disabled"
-            }
-        })
+        if (ServiteurAccessibilityService.availableInBuild(this)) {
+            panel.addView(Button(this).apply {
+                text = "Open Android Accessibility settings"
+                setOnClickListener {
+                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            })
+            panel.addView(Button(this).apply {
+                text = "Enable local screen control"
+                setOnClickListener {
+                    ServiteurAccessibilityService.setUserEnabled(this@MainActivity,true)
+                    notice.text = "Screen interaction enabled locally; Android Accessibility grant also required"
+                }
+            })
+            panel.addView(Button(this).apply {
+                text = "Disable local screen control"
+                setOnClickListener {
+                    ServiteurAccessibilityService.setUserEnabled(this@MainActivity,false)
+                    notice.text = "Screen interaction disabled"
+                }
+            })
+        } else {
+            panel.addView(TextView(this).apply {
+                text = "Core edition: cross-app screen inspection, clicking and typing are not included. The full edition remains available as a separate build."
+                setPadding(12, 12, 12, 12)
+            })
+        }
         panel.addView(Button(this).apply {
             text = "Cycle history retention (7 / 30 / 90 days)"
             setOnClickListener {
