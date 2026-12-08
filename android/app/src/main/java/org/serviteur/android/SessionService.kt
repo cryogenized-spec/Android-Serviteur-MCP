@@ -142,12 +142,20 @@ class SessionService : Service() {
                 }
                 override fun onMessage(ws: WebSocket, text: String) {
                     if (socket !== ws || !active) return
+                    // FCM sessions must never execute a command while their notification is hidden.
+                    if (!sessionNotificationAvailable()) {
+                        main.post { if (socket === ws && active) finishSession("Notifications disabled; session disconnected") }
+                        return
+                    }
                     val request = runCatching { JSONObject(text) }.getOrNull() ?: return
                     val id = request.optString("id")
                     if (id.isBlank()) return
                     val reply = JSONObject().put("id", id)
+                    val tool = request.optString("tool")
+                    val selectedDocumentResult = tool in setOf("files_selected_read_text", "files_selected_read_chunk", "files_selected_metadata")
+                    val documentGrant = if (selectedDocumentResult) NativeTools.documentGrant() else null
                     try {
-                        val tool = request.getString("tool")
+                        check(sessionNotificationAvailable()) { "Visible session notification is required" }
                         val args = request.optJSONObject("arguments") ?: JSONObject()
                         require(tool in listOf("sensor_read", "sensor_sample", "browser_click", "browser_fill", "browser_tab_select", "browser_tab_close") || tool == "browser_navigate" || tool == "browser_scroll" || tool in NativeTools.names || tool in VaultTools.names || tool in IncomingFiles.names || args.length() == 0)
                         val data = when (tool) {
@@ -169,7 +177,7 @@ class SessionService : Service() {
                             "browser_inspect", "browser_click", "browser_fill" -> BrowserActivity.pageCommand(tool, args)
                             "browser_status", "browser_scroll", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_stop", "browser_tabs_list", "browser_tab_new", "browser_tab_select", "browser_tab_close" -> {
                                 val task = FutureTask<JSONObject> {
-                                    check(active && socket === ws)
+                                    check(active && socket === ws && sessionNotificationAvailable())
                                     BrowserActivity.execute(tool, args)
                                 }
                                 check(main.post(task))
@@ -181,7 +189,7 @@ class SessionService : Service() {
                                 if (tool in listOf("app_open", "apps_list", "app_share_text", "app_compose_email", "app_view_url", "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map", "settings_open", "haptic_feedback", "location_get", "location_refresh", "location_refresh_status", "activity_start", "activity_stop",
                                     "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll", "history_record_location")) {
                                     val task = FutureTask<JSONObject> {
-                                        check(active && socket === ws)
+                                        check(active && socket === ws && sessionNotificationAvailable())
                                         nativeTools.execute(tool, args)
                                     }
                                     check(main.post(task))
@@ -194,8 +202,20 @@ class SessionService : Service() {
                     } catch (_: Exception) {
                         reply.put("error", "Tool unavailable, permission denied, invalid arguments or execution failed; check the tool requirements and the handset")
                     }
-                    if (socket === ws && active && sessionNotificationAvailable()) ws.send(reply.toString())
-                    else if (active && !sessionNotificationAvailable()) main.post { finishSession("Notifications disabled; session disconnected") }
+                    if (socket === ws && active && sessionNotificationAvailable()) {
+                        if (selectedDocumentResult) {
+                            // Clear sharing and final socket enqueue use one monitor. No
+                            // obsolete document bytes can be sent after revocation returns.
+                            val sent = documentGrant?.let { grant ->
+                                NativeTools.sendWhileDocumentAuthorized(grant) {
+                                    if (socket === ws && active && sessionNotificationAvailable()) ws.send(reply.toString())
+                                }
+                            } ?: false
+                            if (!sent && socket === ws && active && sessionNotificationAvailable())
+                                ws.send(JSONObject().put("id", id).put("error", "Document sharing ended").toString())
+                        } else ws.send(reply.toString())
+                    } else if (active && !sessionNotificationAvailable())
+                        main.post { if (socket === ws) finishSession("Notifications disabled; session disconnected") }
                 }
                 override fun onClosing(ws: WebSocket, code: Int, reason: String) {
                     ws.close(1000, "Session ended")
