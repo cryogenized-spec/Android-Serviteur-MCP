@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.Context
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -37,6 +38,15 @@ class SessionService : Service() {
             private set
         @Volatile var active = false
             private set
+
+        /** Shared by service and the browser's actual UI-thread execution path. */
+        fun notificationVisibilityAllowed(context: Context): Boolean {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            return (Build.VERSION.SDK_INT < 33 ||
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+                manager.areNotificationsEnabled() &&
+                manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+        }
     }
     private val main = Handler(Looper.getMainLooper())
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -81,11 +91,7 @@ class SessionService : Service() {
     }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     /** FCM may start this service directly; MainActivity checks are not sufficient. */
-    private fun sessionNotificationAvailable(): Boolean =
-        (Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
-        notifications.areNotificationsEnabled() &&
-        notifications.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    private fun sessionNotificationAvailable(): Boolean = notificationVisibilityAllowed(this)
 
 
     override fun onBind(intent: Intent?): IBinder? = null
