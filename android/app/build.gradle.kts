@@ -13,6 +13,19 @@ android {
         versionCode = 6
         versionName = "0.1.5"
     }
+    // Keep one codebase and two explicit feature sets. The core APK has
+    // no Android Accessibility service component in its merged manifest.
+    flavorDimensions += "featureSet"
+    productFlavors {
+        create("core") {
+            dimension = "featureSet"
+            resValue("string", "serviteur_app_name", "Android Serviteur Core")
+        }
+        create("full") {
+            dimension = "featureSet"
+            resValue("string", "serviteur_app_name", "Android Serviteur")
+        }
+    }
     splits {
         abi {
             isEnable = true
