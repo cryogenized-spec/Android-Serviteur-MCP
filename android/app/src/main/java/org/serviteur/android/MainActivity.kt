@@ -358,13 +358,28 @@ class MainActivity : Activity() {
         if (requestCode == IMPORT_FIREBASE_CONFIG) {
             if (resultCode != RESULT_OK) return
             val uri = data?.data ?: return
-            val outcome = runCatching {
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readNBytes(32001) } ?: error("Cannot read configuration")
-                require(bytes.size <= 32000)
-                WakeConfig.configure(applicationContext, String(bytes,Charsets.UTF_8))
+            if (uri.scheme != "content") {
+                notice.text = "Select an Android document provider configuration"
+                return
             }
-            notice.text = outcome.fold({ "Firebase app configured: " + it.optString("projectId") },
-                { "Invalid Firebase Android config or conflicting project" })
+            notice.text = "Reading Firebase client configuration…"
+            val appContext = applicationContext
+            // A SAF document provider may block indefinitely; never read it on
+            // the UI thread that also handles Disconnect and notification actions.
+            Thread {
+                val outcome = runCatching {
+                    val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readNBytes(32001) }
+                        ?: error("Cannot read configuration")
+                    require(bytes.size <= 32000)
+                    WakeConfig.configure(appContext, String(bytes, Charsets.UTF_8))
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        notice.text = outcome.fold({ "Firebase app configured: " + it.optString("projectId") },
+                            { "Invalid Firebase Android config or conflicting project" })
+                    }
+                }
+            }.start()
             return
         }
         if (requestCode == SCREEN_SHARE_REQUEST) {
