@@ -22,7 +22,8 @@ test("selected document and vault refuse completion after revocation", () => {
   assert.match(native, /documentAuthorized\(uri, generation\)/);
   assert.match(native, /check\(documentAuthorized\(uri, generation\)\).*Document sharing ended/);
   const vault = src("android/app/src/main/java/org/serviteur/android/VaultTools.kt");
-  assert.match(vault, /sharingGeneration\.incrementAndGet\(\)/);
+  assert.match(vault, /private val coordinator = VaultWriteCoordinator\(\)/);
+  assert.match(vault, /coordinator\.revoke \{ field = value \}/);
   assert.match(vault, /private fun write\(uri: Uri, bytes: ByteArray, authorize: \(\) -> Unit, previous: ByteArray\? = null\)/);
   assert.match(vault, /synchronized\(destructiveWriteLock\)/);
   assert.match(vault, /if \(previous != null\)/);
