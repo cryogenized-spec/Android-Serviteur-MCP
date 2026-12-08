@@ -26,6 +26,21 @@ internal class VaultWriteCoordinator {
         }
     }
 
+    /** Execute a brief operation under the same gate as all share changes. */
+    fun <T> withPermissionGate(action: () -> T): T =
+        synchronized(permissionGate) { action() }
+
+    /**
+     * Final-send linearization: if a user revokes sharing first, the response is
+     * discarded. If the socket enqueue obtains the gate first, it is authorized
+     * before the revocation returns. Never hold this gate during provider I/O.
+     */
+    fun sendIfAuthorized(epoch: Long, allowed: () -> Boolean, send: () -> Unit): Boolean =
+        synchronized(permissionGate) {
+            if (generation.get() != epoch || !allowed()) false
+            else { send(); true }
+        }
+
     fun snapshot(): Long = generation.get()
 
     fun requireGrant(epoch: Long, allowed: () -> Boolean) {
