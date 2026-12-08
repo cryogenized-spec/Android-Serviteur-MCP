@@ -2,6 +2,7 @@ package org.serviteur.android
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.content.ComponentName
 import android.app.KeyguardManager
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -15,23 +16,32 @@ class ServiteurAccessibilityService: AccessibilityService() {
     companion object {
         @Volatile private var connected: ServiteurAccessibilityService? = null // Android main thread
         private const val PREF = "serviteur_accessibility_control"
+        /** Core APK intentionally omits this service from its installed manifest. */
+        fun availableInBuild(context: Context): Boolean = runCatching {
+            context.packageManager.getServiceInfo(
+                ComponentName(context, ServiteurAccessibilityService::class.java), 0
+            )
+            true
+        }.getOrDefault(false)
         private fun enabled(context: Context) = context.getSharedPreferences(PREF,Context.MODE_PRIVATE)
             .getBoolean("user_enabled",false)
         fun setUserEnabled(context: Context,on: Boolean) {
             check(context is MainActivity && MainActivity.visibleActivity === context && context.hasWindowFocus())
+            check(!on || availableInBuild(context)) { "Screen control is unavailable in this Core build" }
             check(context.getSharedPreferences(PREF,Context.MODE_PRIVATE).edit()
                 .putBoolean("user_enabled",on).commit())
             if (!on) connected?.clearInspection()
         }
         fun status(context: Context): JSONObject = JSONObject()
-            .put("androidServiceEnabled",connected != null)
-            .put("localControlEnabled",enabled(context))
+            .put("availableInBuild", availableInBuild(context))
+            .put("androidServiceEnabled",connected != null && availableInBuild(context))
+            .put("localControlEnabled",enabled(context) && availableInBuild(context))
             .put("sessionConnected",SessionService.active)
             .put("scope","visible Android accessibility nodes only; no background logging or secure passwords")
         fun revokeSession() { connected?.clearInspection() }
         fun execute(tool: String,args: JSONObject): JSONObject {
             val service = connected ?: error("Enable Serviteur accessibility in Android settings")
-            check(SessionService.active && enabled(service))
+            check(availableInBuild(service) && SessionService.active && enabled(service))
             check(!service.getSystemService(KeyguardManager::class.java).isDeviceLocked)
             return service.perform(tool,args)
         }
