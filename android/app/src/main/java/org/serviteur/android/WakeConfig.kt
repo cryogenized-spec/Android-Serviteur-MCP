@@ -28,7 +28,7 @@ object WakeConfig {
     @Volatile private var statusMessage = "not_configured"
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
 
-    fun init(context: Context) {
+    @Synchronized fun init(context: Context) {
         val json = prefs(context).getString("firebase_options",null) ?: return
         try {
             if (FirebaseApp.getApps(context).isEmpty()) {
@@ -43,7 +43,10 @@ object WakeConfig {
     }
 
     /** Import only a Firebase Android *client* config. Never a service-account private key. */
-    fun configure(context: Context, raw: String): JSONObject {
+    // Serialized with reset/enable/disable after the SAF bytes have been
+    // read on a worker. Competing imports cannot each see an empty config and
+    // initialize different Firebase projects under the same app process.
+    @Synchronized fun configure(context: Context, raw: String): JSONObject {
         require(raw.length in 10..32000 && !raw.contains("private_key"))
         val root = JSONObject(raw)
         val project = root.getJSONObject("project_info")
@@ -82,7 +85,7 @@ object WakeConfig {
         return status(context)
     }
 
-    fun enable(context: Context): JSONObject {
+    @Synchronized fun enable(context: Context): JSONObject {
         check(prefs(context).contains("firebase_options"))
         init(context)
         check(FirebaseApp.getApps(context).isNotEmpty()) { "Firebase could not initialize" }
@@ -93,12 +96,21 @@ object WakeConfig {
         FirebaseMessaging.getInstance().isAutoInitEnabled = true
         FirebaseMessaging.getInstance().token
             .addOnSuccessListener { token ->
-                prefs(context).edit().putString("fcm_token",token).apply()
-                statusMessage = "token_ready"
-            }.addOnFailureListener { statusMessage = "registration_failed" }
+                synchronized(this) {
+                    if (prefs(context).getBoolean("enabled", false)) {
+                        prefs(context).edit().putString("fcm_token", token).apply()
+                        statusMessage = "token_ready"
+                    }
+                }
+            }.addOnFailureListener {
+                synchronized(this) {
+                    if (prefs(context).getBoolean("enabled", false))
+                        statusMessage = "registration_failed"
+                }
+            }
         return status(context)
     }
-    fun disable(context: Context): JSONObject {
+    @Synchronized fun disable(context: Context): JSONObject {
         check(prefs(context).edit().putBoolean("enabled",false).remove("seen_nonces").remove("last_nonce").remove("fcm_token").commit())
         runCatching {
             FirebaseMessaging.getInstance().isAutoInitEnabled = false
@@ -107,7 +119,7 @@ object WakeConfig {
         statusMessage = "disabled"
         return status(context)
     }
-    fun status(context: Context): JSONObject = JSONObject()
+    @Synchronized fun status(context: Context): JSONObject = JSONObject()
         .put("configured",prefs(context).contains("firebase_options"))
         .put("enabled",prefs(context).getBoolean("enabled",false))
         .put("tokenReady",prefs(context).contains("fcm_token"))
