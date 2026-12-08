@@ -60,6 +60,8 @@ class SessionService : Service() {
         }
     }
     private val main = Handler(Looper.getMainLooper())
+    private var notificationPoll: Runnable? = null
+    private var notificationPublicationDeadlineMs = 0L
     private val notificationWatch = object : Runnable {
         override fun run() {
             if (!active) return
@@ -97,7 +99,7 @@ class SessionService : Service() {
                     if (socket == null && pairing != null) {
                         retry?.let(main::removeCallbacks)
                         retry = null
-                        runCatching { connectSocket(pairing) }
+                        connectWhenNotificationPosted(pairing)
                     }
                 }
             }
@@ -144,16 +146,49 @@ class SessionService : Service() {
         active = true
         sessionStatus = "Connecting…"
         try {
-            startForeground(NOTIFICATION_ID, notification(sessionStatus))
-            main.removeCallbacks(notificationWatch)
-            main.postDelayed(notificationWatch, 1500L)
             require(pairing.valid())
             currentPairing = pairing
-            connectSocket(pairing)
+            startForeground(NOTIFICATION_ID, notification(sessionStatus))
+            // Android's system-server posts the FGS notification asynchronously.
+            // Wait off the network/worker threads until it is observable, without
+            // permitting a single remote command before actual publication.
+            notificationPublicationDeadlineMs = android.os.SystemClock.elapsedRealtime() + 5000L
+            connectWhenNotificationPosted(pairing)
         } catch (_: Exception) {
             finishSession("Unable to start session; check connection settings")
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Bound initial publication wait. Checking activeNotifications immediately
+     * after startForeground() is a race with Android's AMS handler.
+     * This polls on the main Looper without blocking owner controls. Never
+     * start the socket before the notification and Disconnect action exist.
+     */
+    private fun connectWhenNotificationPosted(pairing: Pairing) {
+        if (!active || currentPairing !== pairing || socket != null) return
+        if (!notificationEligible(this)) {
+            finishSession("Notifications disabled; session not started")
+            return
+        }
+        if (sessionNotificationAvailable()) {
+            notificationPoll?.let(main::removeCallbacks)
+            notificationPoll = null
+            main.removeCallbacks(notificationWatch)
+            main.postDelayed(notificationWatch, 1500L)
+            try { connectSocket(pairing) }
+            catch (_: Exception) { finishSession("Unable to establish visible connection") }
+            return
+        }
+        if (android.os.SystemClock.elapsedRealtime() >= notificationPublicationDeadlineMs) {
+            finishSession("Session notification was not posted; disconnected")
+            return
+        }
+        notificationPoll?.let(main::removeCallbacks)
+        val task = Runnable { notificationPoll = null; connectWhenNotificationPosted(pairing) }
+        notificationPoll = task
+        main.postDelayed(task, 125L)
     }
 
     private fun connectSocket(pairing: Pairing) {
@@ -342,6 +377,8 @@ class SessionService : Service() {
     private fun finishSession(message: String) {
         active = false
         main.removeCallbacks(notificationWatch)
+        notificationPoll?.let(main::removeCallbacks)
+        notificationPoll = null
         retry?.let { main.removeCallbacks(it) }
         retry = null
         currentPairing = null
@@ -366,6 +403,8 @@ class SessionService : Service() {
     override fun onDestroy() {
         active = false
         main.removeCallbacks(notificationWatch)
+        notificationPoll?.let(main::removeCallbacks)
+        notificationPoll = null
         retry?.let { main.removeCallbacks(it) }
         retry = null
         currentPairing = null
