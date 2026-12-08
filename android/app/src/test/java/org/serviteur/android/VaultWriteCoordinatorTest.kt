@@ -58,6 +58,58 @@ class VaultWriteCoordinatorTest {
     }
 
     @Test
+    fun revokedVaultCannotSendAnAlreadyCompletedReadOrListing() {
+        val coordinator = VaultWriteCoordinator()
+        var shared = true
+        val originalGrant = coordinator.snapshot()
+        var disclosures = 0
+
+        coordinator.revoke { shared = false }
+        val sent = coordinator.sendIfAuthorized(originalGrant, { shared }) {
+            disclosures++
+        }
+        assertFalse(sent)
+        assertEquals(0, disclosures)
+
+        // A later grant must not let the stale result from the old grant escape.
+        coordinator.revoke { shared = true }
+        assertFalse(coordinator.sendIfAuthorized(originalGrant, { shared }) { disclosures++ })
+        assertEquals(0, disclosures)
+        assertTrue(coordinator.sendIfAuthorized(coordinator.snapshot(), { shared }) { disclosures++ })
+        assertEquals(1, disclosures)
+    }
+
+    @Test
+    fun revocationAndSocketEnqueueShareAnAtomicBoundary() {
+        val coordinator = VaultWriteCoordinator()
+        var shared = true
+        val originalGrant = coordinator.snapshot()
+        val inSend = CountDownLatch(1)
+        val releaseSend = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val send = executor.submit(Callable {
+                coordinator.sendIfAuthorized(originalGrant, { shared }) {
+                    inSend.countDown()
+                    check(releaseSend.await(5, TimeUnit.SECONDS))
+                }
+            })
+            assertTrue(inSend.await(3, TimeUnit.SECONDS))
+            val revoke = executor.submit(Callable { coordinator.revoke { shared = false } })
+            // A response already enqueued before revocation's lock boundary can
+            // finish; the revoke call cannot return until enqueue completes.
+            assertFalse(revoke.isDone)
+            releaseSend.countDown()
+            assertTrue(send.get(3, TimeUnit.SECONDS))
+            revoke.get(3, TimeUnit.SECONDS)
+            assertFalse(coordinator.sendIfAuthorized(originalGrant, { shared }) { fail("stale disclosure") })
+        } finally {
+            releaseSend.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun aRevokedGrantCannotBeginACommit() {
         val coordinator = VaultWriteCoordinator()
         val oldEpoch = coordinator.snapshot()
