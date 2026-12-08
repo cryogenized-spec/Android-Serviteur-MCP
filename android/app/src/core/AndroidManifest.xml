@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- Core ships no Accessibility service, so it cannot inspect/control other apps. -->
+        <service android:name=".ServiteurAccessibilityService" tools:node="remove" />
+    </application>
+</manifest>
