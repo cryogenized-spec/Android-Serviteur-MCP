@@ -10,8 +10,8 @@ android {
         applicationId = "org.serviteur.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.1.5"
+        versionCode = 7
+        versionName = "0.1.6"
     }
     // Keep one codebase and two explicit feature sets. The core APK has
     // no Android Accessibility service component in its merged manifest.
