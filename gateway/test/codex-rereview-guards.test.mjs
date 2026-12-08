@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+
+const java = filename => readFileSync(
+  new URL("../../android/app/src/main/java/org/serviteur/android/" + filename, import.meta.url), "utf8"
+);
+
+test("revocation and destructive SAF write use one monitor; backup restoration cannot be cancelled mid-write", () => {
+  const source = java("VaultTools.kt");
+  assert.match(source, /private val destructiveWriteLock = Any\(\)/);
+  assert.match(source, /@Volatile var tree: Uri\? = null[\s\S]*?set\(value\) \{\s*synchronized\(destructiveWriteLock\)/);
+  assert.match(source, /@Volatile var writable = false[\s\S]*?set\(value\) \{\s*synchronized\(destructiveWriteLock\)/);
+  const write = source.slice(source.indexOf("private fun write("), source.indexOf("@Synchronized fun execute("));
+  assert.match(write, /synchronized\(destructiveWriteLock\) \{\s*authorize\(\)/);
+  assert.match(write, /resolver\.openOutputStream\(uri, "wt"\)/);
+  assert.match(write, /stream\.write\(bytes\)/);
+  assert.match(write, /if \(previous != null\)[\s\S]*?stream\.write\(previous\)/);
+  assert.doesNotMatch(write, /stream\.write\(bytes\)[\s\S]*?authorize\(\)/);
+});
+
+test("document grant is checked and held across the last socket enqueue", () => {
+  const native = java("NativeTools.kt");
+  const service = java("SessionService.kt");
+  assert.match(native, /private val documentSendLock = Any\(\)/);
+  assert.match(native, /@Volatile var selectedDocument: Uri\? = null\s*set\(value\) \{[\s\S]*?synchronized\(documentSendLock\)/);
+  assert.match(native, /fun documentGrant\(\)/);
+  assert.match(native, /fun sendWhileDocumentAuthorized\(grant: DocumentGrant, send: \(\) -> Unit\)/);
+  assert.match(service, /val documentGrant = if \(selectedDocumentResult\) NativeTools\.documentGrant\(\) else null/);
+  assert.match(service, /NativeTools\.sendWhileDocumentAuthorized\(grant\) \{[\s\S]*?ws\.send\(reply\.toString\(\)\)/);
+  assert.match(service, /"Document sharing ended"\)\.toString\(\)/);
+});
+
+test("notification visibility is checked before commands and in posted tasks", () => {
+  const service = java("SessionService.kt");
+  const start = service.indexOf("override fun onMessage(");
+  const command = service.slice(start, service.indexOf("override fun onClosing(", start));
+  assert.ok(start >= 0);
+  assert.match(command, /if \(!sessionNotificationAvailable\(\)\) \{[\s\S]*?return/);
+  assert.match(command, /check\(sessionNotificationAvailable\(\)\) \{ "Visible session notification is required" \}/);
+  assert.equal((command.match(/check\(active && socket === ws && sessionNotificationAvailable\(\)\)/g)||[]).length, 2);
+  assert.ok(command.indexOf("if (!sessionNotificationAvailable())") < command.indexOf("val data = when (tool)"));
+});
+
+test("detected-at timestamp is indexed in SQLite; received-at remains separate metadata", () => {
+  const activity = java("ActivityHistory.kt");
+  const store = java("ContextStore.kt");
+  assert.match(activity, /observedAtUnixMs", detectedAt/);
+  assert.match(activity, /receivedAtUnixMs", now/);
+  assert.match(activity, /detectedAt\) \}/);
+  assert.match(store, /fun append\(kind: String, payload: JSONObject, observedAtMs: Long = System\.currentTimeMillis\(\)\)/);
+  assert.match(store, /put\("time_ms", observedAtMs\)/);
+  assert.match(store, /"time_ms >= \?"/);
+  assert.match(store, /"time_ms < \?"/);
+});
