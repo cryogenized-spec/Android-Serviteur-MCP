@@ -32,14 +32,20 @@ class ContextStore(context: Context): SQLiteOpenHelper(context.applicationContex
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         error("No migration defined")
     }
-    fun append(kind: String, payload: JSONObject) {
+    /**
+     * time_ms indexes when the observation actually occurred, not when it was
+     * eventually delivered by Google Play services. The receipt time remains
+     * independently available in the JSON payload when relevant.
+     */
+    fun append(kind: String, payload: JSONObject, observedAtMs: Long = System.currentTimeMillis()) {
         require(kind in setOf("motion","orientation","location","manual") && payload.toString().length <= 4096)
         val db = writableDatabase
         val now = System.currentTimeMillis()
+        require(observedAtMs in 1..now) { "Invalid observation time" }
         db.beginTransaction()
         try {
             db.insertOrThrow("observations", null, ContentValues().apply {
-                put("time_ms", now); put("kind", kind); put("payload", payload.toString())
+                put("time_ms", observedAtMs); put("kind", kind); put("payload", payload.toString())
             })
             prune(db, now)
             db.setTransactionSuccessful()
