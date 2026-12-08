@@ -10,8 +10,8 @@ test("service validates notification visibility independent of MainActivity", ()
   const code = src("android/app/src/main/java/org/serviteur/android/SessionService.kt");
   assert.match(code, /private fun sessionNotificationAvailable\(\)/);
   assert.match(code, /checkSelfPermission\(Manifest\.permission\.POST_NOTIFICATIONS\)/);
-  assert.match(code, /notifications\.areNotificationsEnabled\(\)/);
-  assert.match(code, /getNotificationChannel\(CHANNEL\)\?\.importance/);
+  assert.match(code, /manager\.areNotificationsEnabled\(\)/);
+  assert.match(code, /manager\.getNotificationChannel\(CHANNEL\)\?\.importance/);
   assert.match(code, /if \(!sessionNotificationAvailable\(\)\) \{/);
   assert.match(code, /check\(sessionNotificationAvailable\(\)\)/);
 });
@@ -25,7 +25,9 @@ test("selected document and vault refuse completion after revocation", () => {
   assert.match(vault, /private val coordinator = VaultWriteCoordinator\(\)/);
   assert.match(vault, /coordinator\.revoke \{ field = value \}/);
   assert.match(vault, /private fun write\(uri: Uri, bytes: ByteArray, authorize: \(\) -> Unit, previous: ByteArray\? = null\)/);
-  assert.match(vault, /synchronized\(destructiveWriteLock\)/);
+  const coordinator = src("android/app/src/main/java/org/serviteur/android/VaultWriteCoordinator.kt");
+  assert.match(coordinator, /synchronized\(providerGate\)/);
+  assert.match(coordinator, /synchronized\(permissionGate\)/);
   assert.match(vault, /if \(previous != null\)/);
   assert.match(vault, /write\(entry\.uri, bytes, authorizeWrite, old\)/);
   assert.doesNotMatch(vault, /runCatching \{ authorizeWrite\(\); write\(entry\.uri, old, authorizeWrite\) \}/);
