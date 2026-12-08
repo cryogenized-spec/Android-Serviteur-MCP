@@ -17,15 +17,20 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import org.json.JSONObject
 import org.json.JSONArray
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /** FCM is disabled until an owner imports their Firebase Android app config and opts in. */
 object WakeConfig {
     private const val PREFS = "serviteur_wake"
-    @Volatile private var statusMessage = "not_configured"
+    private const val MAX_CONFIG_BYTES = 32_000
+    private val configImportGeneration = AtomicLong()
+    @Volatile var statusMessage = "not_configured"
+        private set
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
 
     @Synchronized fun init(context: Context) {
@@ -42,12 +47,28 @@ object WakeConfig {
         } catch (_: Exception) { statusMessage = "invalid_firebase_configuration" }
     }
 
+    fun beginConfigImport(): Long = configImportGeneration.incrementAndGet()
+
+    internal fun readClientConfig(input: InputStream): String {
+        val bytes = ByteArray(MAX_CONFIG_BYTES + 1)
+        var length = 0
+        while (length < bytes.size) {
+            val count = input.read(bytes, length, bytes.size - length)
+            if (count < 0) break
+            check(count > 0) { "Cannot read configuration" }
+            length += count
+        }
+        require(length <= MAX_CONFIG_BYTES) { "Configuration exceeds size limit" }
+        return String(bytes, 0, length, Charsets.UTF_8)
+    }
+
     /** Import only a Firebase Android *client* config. Never a service-account private key. */
     // Serialized with reset/enable/disable after the SAF bytes have been
     // read on a worker. Competing imports cannot each see an empty config and
     // initialize different Firebase projects under the same app process.
-    @Synchronized fun configure(context: Context, raw: String): JSONObject {
-        require(raw.length in 10..32000 && !raw.contains("private_key"))
+    @Synchronized fun configure(context: Context, raw: String, generation: Long): JSONObject {
+        check(generation == configImportGeneration.get()) { "Firebase configuration import superseded" }
+        require(raw.length in 10..MAX_CONFIG_BYTES && !raw.contains("private_key"))
         val root = JSONObject(raw)
         val project = root.getJSONObject("project_info")
         val projectId = project.getString("project_id")
@@ -78,6 +99,7 @@ object WakeConfig {
     /** Explicit reset without removing encrypted device pairing or local activity history. */
     @Synchronized fun resetConfiguration(context: Context): JSONObject {
         check(!prefs(context).getBoolean("enabled", false)) { "Disable FCM wake first" }
+        configImportGeneration.incrementAndGet()
         FirebaseApp.getApps(context).forEach { it.delete() }
         check(prefs(context).edit().remove("firebase_options").remove("fcm_token")
             .remove("seen_nonces").commit()) { "Could not clear Firebase configuration" }
@@ -133,7 +155,7 @@ object WakeConfig {
         return prefs(context).getString("fcm_token",null) ?: error("FCM registration pending")
     }
 
-    fun onToken(context: Context, token: String) {
+    @Synchronized fun onToken(context: Context, token: String) {
         if (prefs(context).getBoolean("enabled",false)) {
             prefs(context).edit().putString("fcm_token",token).apply()
             statusMessage = "token_ready"

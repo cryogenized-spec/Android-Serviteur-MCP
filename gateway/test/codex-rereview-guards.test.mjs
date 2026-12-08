@@ -9,9 +9,9 @@ const java = filename => readFileSync(
 test("revocation and destructive SAF write use one monitor; backup restoration cannot be cancelled mid-write", () => {
   const source = java("VaultTools.kt");
   assert.match(source, /private val coordinator = VaultWriteCoordinator\(\)/);
-  assert.equal((source.match(/coordinator\.revoke \{ field = value \}/g) || []).length, 2);
+  assert.match(source, /coordinator\.revoke \{\s*tree = selectedTree\s*writable = selectedTree != null && allowWrites/);
   const write = source.slice(source.indexOf("private fun write("), source.indexOf("@Synchronized fun execute("));
-  assert.match(write, /coordinator\.commit\(authorize\) \{/);
+  assert.match(source, /coordinator\.commit\(authorizeWrite\) \{ write\(entry\.uri, bytes, old\) \}/);
   const coordinator = java("VaultWriteCoordinator.kt");
   assert.match(coordinator, /private val permissionGate = Any\(\)/);
   assert.match(coordinator, /private val providerGate = Any\(\)/);
@@ -32,7 +32,7 @@ test("document grant is checked and held across the last socket enqueue", () => 
   assert.match(native, /fun documentGrant\(\)/);
   assert.match(native, /fun sendWhileDocumentAuthorized\(grant: DocumentGrant, send: \(\) -> Unit\)/);
   assert.match(service, /val documentGrant = if \(selectedDocumentResult\) NativeTools\.documentGrant\(\) else null/);
-  assert.match(service, /NativeTools\.sendWhileDocumentAuthorized\(grant\) \{[\s\S]*?ws\.send\(reply\.toString\(\)\)/);
+  assert.match(service, /NativeTools\.sendWhileDocumentAuthorized\(grant\) \{\s*if \(socket === ws && active\) ws\.send\(encodedReply\)/);
   assert.match(service, /"Document sharing ended"\)\.toString\(\)/);
 });
 

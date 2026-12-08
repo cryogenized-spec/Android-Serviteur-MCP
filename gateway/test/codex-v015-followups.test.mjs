@@ -7,7 +7,7 @@ const src = file => readFileSync(new URL("../../android/app/src/main/java/org/se
 test("socket never starts until the asynchronous FGS notification is observable", () => {
   const service = src("SessionService.kt");
   const start = service.slice(service.indexOf("override fun onStartCommand("), service.indexOf("private fun connectWhenNotificationPosted("));
-  assert.ok(start.includes("startForeground(NOTIFICATION_ID, notification(sessionStatus))"));
+  assert.ok(start.includes("startForeground(NOTIFICATION_ID, notification())"));
   assert.ok(start.includes("notificationPublicationDeadlineMs = android.os.SystemClock.elapsedRealtime() + 5000L"));
   assert.ok(start.includes("connectWhenNotificationPosted(pairing)"));
   assert.ok(!start.includes("connectSocket(pairing)"), "Direct socket start would race system-server notification posting");
