@@ -74,7 +74,7 @@ object ActivityHistory {
                 .put("observedAtUnixMs", detectedAt)
                 .put("receivedAtUnixMs", now)
                 .put("detectedElapsedRealtimeMs", result.elapsedRealtimeMillis)
-                .put("classificationIsProbabilistic", true)) }
+                .put("classificationIsProbabilistic", true), detectedAt) }
             lastEventMs = detectedAt
         } catch (e: Exception) { lastError = e.javaClass.simpleName }
     }
