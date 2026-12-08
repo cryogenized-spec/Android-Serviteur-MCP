@@ -30,29 +30,51 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
-      - name: Run Android JVM concurrency regression tests
-        run: gradle :app:testDebugUnitTest
+      - name: Run both Core and Full JVM regression tests
+        run: gradle :app:testCoreDebugUnitTest :app:testFullDebugUnitTest
         working-directory: android
-      - run: gradle :app:assembleDebug
+      - name: Build Core and Full APKs
+        run: gradle :app:assembleCoreDebug :app:assembleFullDebug
         working-directory: android
-      - name: Report APK sizes
-        run: ls -lh android/app/build/outputs/apk/debug/*.apk
+      - name: Assert Core merged manifest omits sensitive Accessibility service
+        shell: bash
+        run: |
+          set -euo pipefail
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          core="$(find android/app/build/outputs/apk/core/debug -maxdepth 1 -name '*arm64-v8a*.apk' -print -quit)"
+          full="$(find android/app/build/outputs/apk/full/debug -maxdepth 1 -name '*arm64-v8a*.apk' -print -quit)"
+          test -f "$core" && test -f "$full" && test -x "$aapt"
+          "$aapt" dump xmltree "$core" AndroidManifest.xml > "$RUNNER_TEMP/core-manifest.txt"
+          "$aapt" dump xmltree "$full" AndroidManifest.xml > "$RUNNER_TEMP/full-manifest.txt"
+          if grep -Eq 'ServiteurAccessibilityService|BIND_ACCESSIBILITY_SERVICE|READ_SMS|RECEIVE_SMS|BIND_NOTIFICATION_LISTENER_SERVICE' "$RUNNER_TEMP/core-manifest.txt"; then
+            echo 'Core APK contains a high-risk sensitive component/permission.' >&2
+            exit 1
+          fi
+          grep -q 'ServiteurAccessibilityService' "$RUNNER_TEMP/full-manifest.txt"
+          echo 'PASS: Core excludes Accessibility service; Full retains it.'
+      - name: Report built APKs
+        run: find android/app/build/outputs/apk -name '*.apk' -exec ls -lh {} +
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-serviteur-core-arm64-debug
+          path: android/app/build/outputs/apk/core/debug/*arm64-v8a*.apk
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: android-serviteur-arm64-debug
-          path: android/app/build/outputs/apk/debug/*arm64-v8a*.apk
+          path: android/app/build/outputs/apk/full/debug/*arm64-v8a*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: android-serviteur-universal-debug
-          path: android/app/build/outputs/apk/debug/*universal*.apk
+          path: android/app/build/outputs/apk/full/debug/*universal*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: android-serviteur-other-abis-debug
           path: |
-            android/app/build/outputs/apk/debug/*armeabi-v7a*.apk
-            android/app/build/outputs/apk/debug/*x86*.apk
+            android/app/build/outputs/apk/full/debug/*armeabi-v7a*.apk
+            android/app/build/outputs/apk/full/debug/*x86*.apk
           if-no-files-found: error
   gateway:
     runs-on: ubuntu-latest
