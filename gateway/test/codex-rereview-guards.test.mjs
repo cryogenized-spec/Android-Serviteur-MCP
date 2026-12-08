@@ -8,11 +8,16 @@ const java = filename => readFileSync(
 
 test("revocation and destructive SAF write use one monitor; backup restoration cannot be cancelled mid-write", () => {
   const source = java("VaultTools.kt");
-  assert.match(source, /private val destructiveWriteLock = Any\(\)/);
-  assert.match(source, /@Volatile var tree: Uri\? = null[\s\S]*?set\(value\) \{\s*synchronized\(destructiveWriteLock\)/);
-  assert.match(source, /@Volatile var writable = false[\s\S]*?set\(value\) \{\s*synchronized\(destructiveWriteLock\)/);
+  assert.match(source, /private val coordinator = VaultWriteCoordinator\(\)/);
+  assert.equal((source.match(/coordinator\.revoke \{ field = value \}/g) || []).length, 2);
   const write = source.slice(source.indexOf("private fun write("), source.indexOf("@Synchronized fun execute("));
-  assert.match(write, /synchronized\(destructiveWriteLock\) \{\s*authorize\(\)/);
+  assert.match(write, /coordinator\.commit\(authorize\) \{/);
+  const coordinator = java("VaultWriteCoordinator.kt");
+  assert.match(coordinator, /private val permissionGate = Any\(\)/);
+  assert.match(coordinator, /private val providerGate = Any\(\)/);
+  assert.match(coordinator, /synchronized\(permissionGate\)/);
+  assert.match(coordinator, /synchronized\(providerGate\)/);
+  assert.match(coordinator, /synchronized\(permissionGate\) \{ authorize\(\) \}/);
   assert.match(write, /resolver\.openOutputStream\(uri, "wt"\)/);
   assert.match(write, /stream\.write\(bytes\)/);
   assert.match(write, /if \(previous != null\)[\s\S]*?stream\.write\(previous\)/);
