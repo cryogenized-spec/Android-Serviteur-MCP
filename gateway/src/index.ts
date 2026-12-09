@@ -404,7 +404,18 @@ export class DeviceSession extends DurableObject<Env> {
       const response = await this.fetch(new Request("https://internal/run", {
         method: "POST", body: JSON.stringify({ tool: "wake_registration_token", arguments: {} })
       }));
-      if (!response.ok) return json({ error: "Could not retrieve device registration" }, 503);
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({})) as { error?: unknown };
+        const knownReasons = new Set([
+          "wake_registration_activity_not_visible",
+          "wake_registration_activity_not_focused_or_locked",
+          "wake_registration_token_pending",
+          "wake_registration_failed",
+        ]);
+        const reason = typeof failure.error === "string" && knownReasons.has(failure.error)
+          ? failure.error : "wake_registration_device_request_failed";
+        return json({ error: "Could not retrieve device registration", reason, deviceStatus: response.status }, 503);
+      }
       const payload = await response.json() as { token?: unknown };
       if (typeof payload.token !== "string" || payload.token.length < 50 || payload.token.length > 4096) {
         return json({ error: "FCM wake not yet registered in Android" }, 422);
