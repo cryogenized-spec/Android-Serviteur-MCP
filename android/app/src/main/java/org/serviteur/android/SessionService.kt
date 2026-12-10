@@ -257,7 +257,7 @@ class SessionService : Service() {
                             in IncomingFiles.names -> incomingFiles.execute(tool, args)
                             in NativeTools.names -> {
                                 if (tool in listOf("app_open", "apps_list", "app_share_text", "app_compose_email", "app_view_url", "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map", "settings_open", "haptic_feedback", "location_get", "location_refresh", "location_refresh_status", "activity_start", "activity_stop",
-                                    "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll", "history_record_location")) {
+                                    "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll", "history_record_location", "wake_registration_token")) {
                                     val task = FutureTask<JSONObject> {
                                         check(active && socket === ws && sessionNotificationAvailable())
                                         nativeTools.execute(tool, args)
@@ -269,8 +269,16 @@ class SessionService : Service() {
                             else -> throw IllegalArgumentException("Unsupported tool")
                         }
                         reply.put("result", data)
-                    } catch (_: Exception) {
-                        reply.put("error", "Tool unavailable, permission denied, invalid arguments or execution failed; check the tool requirements and the handset")
+                    } catch (failure: Exception) {
+                        val cause = if (failure is java.util.concurrent.ExecutionException) failure.cause else failure
+                        // Only fixed, non-secret diagnostic reasons may leave the device.
+                        val reason = if (tool == "wake_registration_token") when (cause?.message) {
+                            "Open Android Serviteur first" -> "wake_registration_activity_not_visible"
+                            "Device must be unlocked and Serviteur visible" -> "wake_registration_activity_not_focused_or_locked"
+                            "FCM registration pending" -> "wake_registration_token_pending"
+                            else -> "wake_registration_failed"
+                        } else "Tool unavailable, permission denied, invalid arguments or execution failed; check the tool requirements and the handset"
+                        reply.put("error", reason)
                     }
                     val encodedReply = reply.toString()
                     if (socket === ws && active && sessionNotificationAvailable()) {
