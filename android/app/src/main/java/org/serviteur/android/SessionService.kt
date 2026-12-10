@@ -40,19 +40,20 @@ class SessionService : Service() {
             private set
 
         /** Eligibility alone does not mean an Android 14+ dismissible FGS notification exists. */
-        fun notificationEligible(context: Context): Boolean {
+        private fun notificationEligible(context: Context): Boolean = runCatching {
             val manager = context.getSystemService(NotificationManager::class.java)
-            return (Build.VERSION.SDK_INT < 33 ||
+            (Build.VERSION.SDK_INT < 33 ||
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
                 manager.areNotificationsEnabled() &&
-                manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
-        }
+                (manager.getNotificationChannel(CHANNEL)?.importance ?: NotificationManager.IMPORTANCE_NONE) >
+                    NotificationManager.IMPORTANCE_NONE
+        }.getOrDefault(false)
 
         /** Fail closed if the owner's actual notification (and Disconnect action) disappeared. */
         fun notificationVisibilityAllowed(context: Context): Boolean {
             if (!active || !notificationEligible(context)) return false
-            val manager = context.getSystemService(NotificationManager::class.java)
             return runCatching {
+                val manager = context.getSystemService(NotificationManager::class.java)
                 manager.activeNotifications.any {
                     it.id == NOTIFICATION_ID && it.notification.channelId == CHANNEL
                 }
@@ -148,7 +149,7 @@ class SessionService : Service() {
         try {
             require(pairing.valid())
             currentPairing = pairing
-            startForeground(NOTIFICATION_ID, notification(sessionStatus))
+            startForeground(NOTIFICATION_ID, notification())
             // Android's system-server posts the FGS notification asynchronously.
             // Wait off the network/worker threads until it is observable, without
             // permitting a single remote command before actual publication.
@@ -205,7 +206,6 @@ class SessionService : Service() {
                         }
                         failures = 0
                         sessionStatus = "Connected · device and browser session"
-                        notifications.notify(NOTIFICATION_ID, notification(sessionStatus))
                     }
                 }
                 override fun onMessage(ws: WebSocket, text: String) {
@@ -253,11 +253,11 @@ class SessionService : Service() {
                                 check(main.post(task))
                                 try { task.get(3, TimeUnit.SECONDS) } finally { task.cancel(false) }
                             }
-                            in VaultTools.names -> vaultTools.execute(tool, args)
+                            in VaultTools.names -> vaultTools.execute(tool, args, vaultGrant)
                             in IncomingFiles.names -> incomingFiles.execute(tool, args)
                             in NativeTools.names -> {
                                 if (tool in listOf("app_open", "apps_list", "app_share_text", "app_compose_email", "app_view_url", "app_share_selected_document", "app_view_selected_document", "app_dial", "app_sms_draft", "app_open_map", "settings_open", "haptic_feedback", "location_get", "location_refresh", "location_refresh_status", "activity_start", "activity_stop",
-                                    "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll", "history_record_location")) {
+                                    "screen_control_inspect", "screen_control_click", "screen_control_fill", "screen_control_scroll", "history_record_location", "wake_registration_token")) {
                                     val task = FutureTask<JSONObject> {
                                         check(active && socket === ws && sessionNotificationAvailable())
                                         nativeTools.execute(tool, args)
@@ -269,16 +269,25 @@ class SessionService : Service() {
                             else -> throw IllegalArgumentException("Unsupported tool")
                         }
                         reply.put("result", data)
-                    } catch (_: Exception) {
-                        reply.put("error", "Tool unavailable, permission denied, invalid arguments or execution failed; check the tool requirements and the handset")
+                    } catch (failure: Exception) {
+                        val cause = if (failure is java.util.concurrent.ExecutionException) failure.cause else failure
+                        // Only fixed, non-secret diagnostic reasons may leave the device.
+                        val reason = if (tool == "wake_registration_token") when (cause?.message) {
+                            "Open Android Serviteur first" -> "wake_registration_activity_not_visible"
+                            "Device must be unlocked and Serviteur visible" -> "wake_registration_activity_not_focused_or_locked"
+                            "FCM registration pending" -> "wake_registration_token_pending"
+                            else -> "wake_registration_failed"
+                        } else "Tool unavailable, permission denied, invalid arguments or execution failed; check the tool requirements and the handset"
+                        reply.put("error", reason)
                     }
+                    val encodedReply = reply.toString()
                     if (socket === ws && active && sessionNotificationAvailable()) {
                         if (selectedDocumentResult) {
                             // Clear sharing and final socket enqueue use one monitor. No
                             // obsolete document bytes can be sent after revocation returns.
                             val sent = documentGrant?.let { grant ->
                                 NativeTools.sendWhileDocumentAuthorized(grant) {
-                                    if (socket === ws && active && sessionNotificationAvailable()) ws.send(reply.toString())
+                                    if (socket === ws && active) ws.send(encodedReply)
                                 }
                             } ?: false
                             if (!sent && socket === ws && active && sessionNotificationAvailable())
@@ -289,13 +298,12 @@ class SessionService : Service() {
                             // or even filenames after the user's revoke action returns.
                             val sent = vaultGrant?.let { grant ->
                                 VaultTools.sendWhileVaultAuthorized(grant) {
-                                    if (socket === ws && active && sessionNotificationAvailable())
-                                        ws.send(reply.toString())
+                                    if (socket === ws && active) ws.send(encodedReply)
                                 }
                             } ?: false
                             if (!sent && socket === ws && active && sessionNotificationAvailable())
                                 ws.send(JSONObject().put("id", id).put("error", "Vault sharing ended").toString())
-                        } else ws.send(reply.toString())
+                        } else ws.send(encodedReply)
                     } else if (active && !sessionNotificationAvailable())
                         main.post { if (socket === ws) finishSession("Notifications disabled; session disconnected") }
                 }
@@ -327,8 +335,7 @@ class SessionService : Service() {
         failed.cancel()
         // Transport failure ends data sharing; reconnection does not replay commands or restore document grants.
         NativeTools.selectedDocument = null
-        VaultTools.tree = null
-        VaultTools.writable = false
+        VaultTools.setShare(null)
         IncomingFiles.reset()
         ActivityHistory.stop(this)
         ScreenCaptureService.stop(this)
@@ -339,13 +346,11 @@ class SessionService : Service() {
         val delay = minOf(60_000L, 1000L shl failures.coerceIn(0, 6))
         failures = (failures + 1).coerceAtMost(6)
         sessionStatus = "Reconnecting in " + delay / 1000 + "s · sharing cleared"
-        notifications.notify(NOTIFICATION_ID, notification(sessionStatus))
         retry?.let { main.removeCallbacks(it) }
         val task = Runnable {
             retry = null
             if (active && currentPairing === pairing && socket == null) {
                 sessionStatus = "Connecting…"
-                notifications.notify(NOTIFICATION_ID, notification(sessionStatus))
                 try { connectSocket(pairing) } catch (_: Exception) { finishSession("Unable to reconnect") }
             }
         }
@@ -353,7 +358,7 @@ class SessionService : Service() {
         main.postDelayed(task, delay)
     }
 
-    private fun notification(message: String): Notification {
+    private fun notification(): Notification {
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stop = PendingIntent.getService(this, 2, Intent(this, SessionService::class.java).setAction(ACTION_STOP),
@@ -361,7 +366,7 @@ class SessionService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Android Serviteur")
-            .setContentText(message)
+            .setContentText("Remote device session. Open Android Serviteur for connection status.")
             .setContentIntent(open)
             .setOngoing(true)
             .setDeleteIntent(stop)
@@ -384,8 +389,7 @@ class SessionService : Service() {
         currentPairing = null
         failures = 0
         NativeTools.selectedDocument = null
-        VaultTools.tree = null
-        VaultTools.writable = false
+        VaultTools.setShare(null)
         IncomingFiles.reset()
         ActivityHistory.stop(this)
         ScreenCaptureService.stop(this)
@@ -410,8 +414,7 @@ class SessionService : Service() {
         currentPairing = null
         failures = 0
         NativeTools.selectedDocument = null
-        VaultTools.tree = null
-        VaultTools.writable = false
+        VaultTools.setShare(null)
         IncomingFiles.reset()
         ActivityHistory.stop(this)
         ScreenCaptureService.stop(this)
